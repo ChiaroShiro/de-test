@@ -1,0 +1,68 @@
+host_tensor_A:	ptr[16b](0x1b059880) o (256,64):(64,_1)
+host_tensor_B:	ptr[16b](0x1b061890) o (256,64):(64,_1)
+host_tensor_C:	ptr[32b](0xfffe45bf0010) o (256,256):(256,_1)
+Running for problem shape (MxNxK): 256x256x64
+TiledMMA
+  ThrLayoutVMNK:  (_2,_1,_1,_1):(_1,_0,_0,_0)
+  PermutationMNK: (_,_,_)
+MMA_Atom
+  ThrID:      _2:_1
+  Shape_MNK:  (_256,_256,_16)
+  LayoutA_TV: (_2,(_128,_16)):(_128,(_1,_256))
+  LayoutB_TV: (_2,(_128,_16)):(_128,(_1,_256))
+  LayoutC_TV: (_2,(_128,_256)):(_128,(_1,_256))
+mma_shape_A:	((_128,_16),_1,_4)
+mma_shape_B:	((_128,_16),_1,_4)
+sA_layout:	Sw<3,4,3> o smem_ptr[16b](unset) o ((_128,_16),_1,_4):((_64,_1),_0,_16)
+sB_layout:	Sw<3,4,3> o smem_ptr[16b](unset) o ((_128,_16),_1,_4):((_64,_1),_0,_16)
+Operand SMEM per CTA: A=16384 B, B=16384 B; full B tile=32768 B
+tma_atom_A:	Copy_Atom
+  ThrID:        _2:_1
+  ValLayoutSrc: (_2,_8192):(_8192,_1)
+  ValLayoutDst: (_2,_8192):(_8192,_1)
+  ValLayoutRef: (_2,_8192):(_8192,_1)
+  ValueType:    16b
+
+tma_atom_B:	Copy_Atom
+  ThrID:        _2:_1
+  ValLayoutSrc: (_2,_8192):(_8192,_1)
+  ValLayoutDst: (_2,_8192):(_8192,_1)
+  ValLayoutRef: (_2,_8192):(_8192,_1)
+  ValueType:    16b
+
+Grid launched: 2, 1, 1
+Cluster launched: 2, 1, 1
+mA:	ArithTuple(_0,_0) o (256,64):(_1@1,_1@0)
+mB:	ArithTuple(_0,_0) o (256,64):(_1@1,_1@0)
+mC:	gmem_ptr[32b](0xfffbbdc50000) o (256,256):(256,_1)
+mD:	gmem_ptr[32b](0xfffbbdc00000) o (256,256):(256,_1)
+gA:	ArithTuple(_0,0) o (_256,_64,1):(_1@1,_1@0,_64@0)
+gB:	ArithTuple(_0,0) o (_256,_64,1):(_1@1,_1@0,_64@0)
+gC:	gmem_ptr[32b](0xfffbbdc50000) o (_256,_256):(256,_1)
+gD:	gmem_ptr[32b](0xfffbbdc00000) o (_256,_256):(256,_1)
+tCgA:	ArithTuple(_0,0) o ((_128,_16),_1,_4,1):((_1@1,_1@0),_0,_16@0,_64@0)
+tCgB:	ArithTuple(_0,0) o ((_128,_16),_1,_4,1):((_1@1,_1@0),_0,_16@0,_64@0)
+tCgC:	gmem_ptr[32b](0xfffbbdc50000) o ((_128,_256),_1,_1):((256,_1),_0,_0)
+tCgD:	gmem_ptr[32b](0xfffbbdc00000) o ((_128,_256),_1,_1):((256,_1),_0,_0)
+tCsA:	Sw<3,4,3>_smem_ptr[16b](0xfffd00000400) o ((_128,_16),_1,_4):((_64,_1),_0,_16)
+tCsB:	Sw<3,4,3>_smem_ptr[16b](0xfffd00004400) o ((_128,_16),_1,_4):((_64,_1),_0,_16)
+tCrA:	UMMA::DescriptorIterator o (_1,_1,_4):(_0,_0,_2)
+tCrB:	UMMA::DescriptorIterator o (_1,_1,_4):(_0,_0,_2)
+tCtAcc:	tmem_[32b](0x0000.0000) o ((_128,_256),_1,_1):((_65536,_1),_0,_0)
+tAgA:	ArithTuple(_0,0) o (((_64,_128),_1),1):(((_1@0,_1@1),_0),_64@0)
+tAsA:	Sw<3,4,3>_smem_ptr[16b](0xfffd00000400) o ((_8192,_1)):((_1,_0))
+tBgB:	ArithTuple(_0,0) o (((_64,_128),_1),1):(((_1@0,_1@1),_0),_64@0)
+tBsB:	Sw<3,4,3>_smem_ptr[16b](0xfffd00004400) o ((_8192,_1)):((_1,_0))
+tma_transaction_bytes: 65536
+tma_mcast_mask_a: 1
+tma_mcast_mask_b: 1
+mma_mcast_mask_c: 3
+Matrix A: 256x64 of half_t
+Matrix B: 256x64 of half_t
+Matrix C: 256x256 of float
+Infinity norm of A: 4.100000e+01
+Infinity norm of B: 4.500000e+01
+Infinity norm of C: 9.780000e+02
+Infinity norm of (C - C_ref): 0.000000e+00
+Relative error: 0.000000e+00
+Execution is successful.

@@ -1784,19 +1784,31 @@ class KVCacheConfigurator:
         is_dsv4_model: bool,
         req_to_token_pool: ReqToTokenPool,
     ) -> KVCache:
-        if self.server_args.enable_layered_kv:
+        if get_disagg().enable_layered_kv:
             import hashlib
 
+            from sglang.srt.mem_cache.layered_kv.config import load_config
             from sglang.srt.mem_cache.layered_kv.pool import LayeredKVPool
 
+            config = load_config(get_disagg().layered_kv_config)
+            role = get_disagg().disaggregation_mode
+            decode_graph_backend = (
+                Backend.FULL
+                if role == "decode" and config.decode_cuda_graph
+                else Backend.DISABLED
+            )
             if (
                 set(attention_backends()) != {"flashinfer"}
-                or get_exec().graph.cuda_graph_config.prefill.backend != Backend.DISABLED
-                or get_exec().graph.cuda_graph_config.decode.backend != Backend.DISABLED
-                or not get_schedule().disable_overlap_schedule
+                or get_exec().graph.cuda_graph_config.prefill.backend
+                != Backend.DISABLED
+                or get_exec().graph.cuda_graph_config.decode.backend
+                != decode_graph_backend
+                or get_schedule().disable_overlap_schedule
+                != (role != "decode" or not config.decode_overlap_schedule)
             ):
                 raise ValueError(
-                    "Layered KV requires FlashInfer eager execution and no scheduler overlap"
+                    "Layered KV requires FlashInfer, eager prefill, the configured decode "
+                    "graph mode and the configured scheduler overlap policy"
                 )
             architectures = set(self.model_config.hf_config.architectures or [])
             if (
@@ -1834,8 +1846,8 @@ class KVCacheConfigurator:
                 enable_memory_saver=False,
                 start_layer=self.layer_info.start_layer,
                 end_layer=self.layer_info.end_layer,
-                layered_kv_config=self.server_args.layered_kv_config,
-                role=get_disagg().disaggregation_mode,
+                layered_kv_config=get_disagg().layered_kv_config,
+                role=role,
                 replica_rank=get_parallel().dp_rank,
                 req_to_token_pool=req_to_token_pool,
                 model_identity=hashlib.sha256(
@@ -3237,11 +3249,11 @@ class KVCacheConfigurator:
             create_memory_pool_configurator,
         )
 
-        if self.server_args.enable_layered_kv:
+        if get_disagg().enable_layered_kv:
             from sglang.srt.mem_cache.layered_kv.config import load_config
             from sglang.srt.model_executor.pool_configurator import MemoryPoolConfig
 
-            config = load_config(self.server_args.layered_kv_config)
+            config = load_config(get_disagg().layered_kv_config)
             capacity = config.capacity(get_disagg().disaggregation_mode)
             if self.pool_page_size != config.page_size:
                 raise ValueError("Layered KV broker and server page sizes disagree")

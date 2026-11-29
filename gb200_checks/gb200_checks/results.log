@@ -1,0 +1,11 @@
+GPU: NVIDIA GB200, SM 10.0, 152 SMs
+DSM  CTA0 read CTA3: 103 (expect 103); CTA3 saw write: 777 (expect 777)  PASS
+Tasks: 32768, threads/CTA: 32, atomic worker CTAs: 4864, CLC logical CTAs: 32768
+atomic PASS  32768/32768 correct, exactly once; queue claims=27904
+CLC    PASS  32768/32768 correct, exactly once; stolen=27904
+GPU median of 11: atomic 0.0272 ms | CLC 0.0267 ms | atomic/CLC 1.019x (>1: CLC faster)
+Operand SMEM per CTA: A=16384 B, B=16384 B; full B tile=32768 B
+Grid launched: 2, 1, 1
+Cluster launched: 2, 1, 1
+Execution is successful.
+2-CTA MMA PASS  256x256x64 FP16 GEMM checked against CPU reference

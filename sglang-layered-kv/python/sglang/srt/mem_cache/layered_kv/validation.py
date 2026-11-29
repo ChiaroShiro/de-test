@@ -1,4 +1,4 @@
-"""Fail closed for execution paths that bypass the layer staging lifetime."""
+"""Validate PD topology, layer-owned KV representation, and attention execution."""
 
 from __future__ import annotations
 
@@ -125,13 +125,26 @@ def configure_layered_kv(server_args):
     # An explicit JSON graph configuration overrides the convenience disable
     # flags upstream. Reject it rather than accidentally capture staging state.
     if cfg.cuda_graph_config is not None or cfg.debug_cuda_graph:
-        raise ValueError(
-            "Layered KV requires eager execution without CUDA graph configuration"
-        )
-    for name in ("cuda_graph_backend_prefill", "cuda_graph_backend_decode"):
-        if getattr(cfg, name) not in (None, "disabled"):
-            raise ValueError("Layered KV cannot capture CUDA graphs")
+        raise ValueError("Set decode_cuda_graph in the shared layered KV configuration")
+    graph_decode = config.decode_cuda_graph and cfg.disaggregation_mode == "decode"
+    decode_backend = "full" if graph_decode else "disabled"
+    overlap = cfg.disaggregation_mode == "decode" and config.decode_overlap_schedule
+    if overlap and cfg.disable_overlap_schedule:
+        raise ValueError("--disable-overlap-schedule conflicts with layered-kv-config")
+    if cfg.cuda_graph_backend_prefill not in (None, "disabled"):
+        raise ValueError("Layered KV prefill uses eager execution")
+    if cfg.cuda_graph_backend_decode not in (None, decode_backend) or (
+        graph_decode and (cfg.disable_decode_cuda_graph or cfg.disable_cuda_graph)
+    ):
+        raise ValueError("Decode CUDA graph flags conflict with layered-kv-config")
     model = model_config_of(server_args)
+    if config.decode_attention in ("fused", "fused_all") and (
+        str(model.dtype) != "torch.bfloat16" or model.head_dim != 128
+    ):
+        raise ValueError(
+            "Fused layered decode requires BF16 query tensors and head_dim=128; "
+            "other supported shapes can use direct or staged decode."
+        )
     arch = model.hf_config.architectures or []
     if len(arch) != 1 or arch[0] not in (
         "LlamaForCausalLM",
@@ -171,13 +184,17 @@ def configure_layered_kv(server_args):
         decode_attention_backend="flashinfer",
         page_size=config.page_size,
         disable_prefill_cuda_graph=True,
-        disable_decode_cuda_graph=True,
-        disable_overlap_schedule=True,
+        cuda_graph_backend_decode=decode_backend,
+        disable_decode_cuda_graph=not graph_decode,
+        disable_overlap_schedule=not overlap,
         disable_radix_cache=True,
         disaggregation_decode_retraction_backup="none",
     )
     logging.getLogger(__name__).warning(
         "Experimental layered KV enabled: fixed P/D token quotas across four layer owners; "
-        "FlashInfer eager execution, two staging layers, no prefix cache or scheduler overlap. "
-        "Start the memory service and both DP2/TP1 servers concurrently."
+        "eager FlashInfer prefill, %s decode (CUDA graph %s), scheduler overlap %s. "
+        "Start the memory service and both DP2/TP1 servers concurrently.",
+        config.decode_attention,
+        decode_backend,
+        overlap,
     )

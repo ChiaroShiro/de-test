@@ -361,6 +361,8 @@ class PrefillBootstrapQueue:
             if self.transfer_backend == TransferBackend.ASCEND
             else {}
         )
+        if self.transfer_backend == TransferBackend.LAYERED:
+            kv_manager_kwargs["pool"] = self.token_to_kv_pool
         kv_manager = kv_manager_class(
             kv_args,
             DisaggregationMode.PREFILL,

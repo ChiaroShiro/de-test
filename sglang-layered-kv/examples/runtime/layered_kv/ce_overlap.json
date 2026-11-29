@@ -1,0 +1,333 @@
+{
+  "contiguous_16k": {
+    "args": {
+      "owner": 0,
+      "compute": 2,
+      "batch": 4,
+      "length": 2048,
+      "capacity": 16384,
+      "layers": 8,
+      "samples": 9,
+      "iterations": 6,
+      "seed": 42,
+      "layout": "contiguous",
+      "modes": [
+        "local",
+        "direct",
+        "fused",
+        "ce-active-serial",
+        "ce-active-overlap",
+        "ce-full-serial",
+        "ce-full-overlap"
+      ],
+      "trace_dir": "/tmp/sglang-layered-kv-operator/ce-traces",
+      "output": "/tmp/sglang-layered-kv-operator/ce-16k.json"
+    },
+    "model_window": "Qwen3-4B shapes, synthetic BF16 weights, RMSNorm/QKV/self-attention/O/SwiGLU/down, no RoPE",
+    "gpu": "NVIDIA GB200",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "variants": {
+      "local": {
+        "graph_median_us": 652.6293357213339,
+        "per_layer_median_us": 81.57866696516673,
+        "graph_samples_us": [
+          659.5253149668375,
+          653.2640059789022,
+          652.5919834772745,
+          652.1866718928019,
+          652.29332447052,
+          652.6293357213339,
+          652.9333194096884,
+          652.5919834772745,
+          652.725338935852
+        ],
+        "max_abs_vs_local": 0.0
+      },
+      "direct": {
+        "graph_median_us": 961.5413347880045,
+        "per_layer_median_us": 120.19266684850056,
+        "graph_samples_us": [
+          963.6800289154053,
+          960.9973430633545,
+          961.2106482187907,
+          961.5413347880045,
+          961.4240328470866,
+          963.2266362508138,
+          961.6853396097819,
+          961.4079793294271,
+          961.9626998901367
+        ],
+        "max_abs_vs_local": 0.0
+      },
+      "fused": {
+        "graph_median_us": 942.2880013783773,
+        "per_layer_median_us": 117.78600017229716,
+        "graph_samples_us": [
+          949.4720300038656,
+          942.2880013783773,
+          941.8240388234457,
+          943.0027008056641,
+          941.9573148091634,
+          941.5679772694906,
+          942.9279963175455,
+          941.9360160827637,
+          942.7306652069092
+        ],
+        "max_abs_vs_local": 0.09375
+      },
+      "ce-active-serial": {
+        "graph_median_us": 1292.3146883646648,
+        "per_layer_median_us": 161.5393360455831,
+        "graph_samples_us": [
+          1297.4133491516113,
+          1300.4480202992756,
+          1294.6826616923015,
+          1292.3146883646648,
+          1291.002670923869,
+          1289.7066275278728,
+          1292.04265276591,
+          1295.690695444743,
+          1290.8693154652913
+        ],
+        "max_abs_vs_local": 0.0,
+        "bytes_per_graph": 268435456,
+        "cupti": {
+          "trace": "/tmp/sglang-layered-kv-operator/ce-traces/contiguous-16384-ce-active-serial.json.gz",
+          "large_memcpy_count": 16,
+          "large_memcpy_bytes": 268435456,
+          "expected_bytes_verified": true,
+          "memcpy_names": [
+            "Memcpy PtoP (Device -> Device)"
+          ],
+          "memcpy_streams": [
+            7
+          ],
+          "large_memcpy_busy_us": 534.0654296875,
+          "overlap_with_compute_us": 0,
+          "overlap_fraction": 0.0
+        }
+      },
+      "ce-active-overlap": {
+        "graph_median_us": 803.2853603363037,
+        "per_layer_median_us": 100.41067004203796,
+        "graph_samples_us": [
+          805.2053451538086,
+          803.6479949951172,
+          801.7226854960123,
+          801.472028096517,
+          803.9039770762125,
+          803.2853603363037,
+          801.9039630889893,
+          803.109327952067,
+          803.7707010904948
+        ],
+        "max_abs_vs_local": 0.0,
+        "bytes_per_graph": 268435456,
+        "cupti": {
+          "trace": "/tmp/sglang-layered-kv-operator/ce-traces/contiguous-16384-ce-active-overlap.json.gz",
+          "large_memcpy_count": 16,
+          "large_memcpy_bytes": 268435456,
+          "expected_bytes_verified": true,
+          "memcpy_names": [
+            "Memcpy PtoP (Device -> Device)"
+          ],
+          "memcpy_streams": [
+            7
+          ],
+          "large_memcpy_busy_us": 581.2978515625,
+          "overlap_with_compute_us": 501.287109375,
+          "overlap_fraction": 0.86235844159335
+        }
+      },
+      "ce-full-serial": {
+        "graph_median_us": 1774.170716603597,
+        "per_layer_median_us": 221.77133957544962,
+        "graph_samples_us": [
+          1774.7947374979656,
+          1774.4159698486328,
+          1774.170716603597,
+          1772.6186116536458,
+          1772.5067138671875,
+          1774.4053204854329,
+          1774.2826143900554,
+          1773.3759880065918,
+          1772.2293535868328
+        ],
+        "max_abs_vs_local": 0.0,
+        "bytes_per_graph": 536903680,
+        "cupti": {
+          "trace": "/tmp/sglang-layered-kv-operator/ce-traces/contiguous-16384-ce-full-serial.json.gz",
+          "large_memcpy_count": 8,
+          "large_memcpy_bytes": 536903680,
+          "expected_bytes_verified": true,
+          "memcpy_names": [
+            "Memcpy PtoP (Device -> Device)"
+          ],
+          "memcpy_streams": [
+            7
+          ],
+          "large_memcpy_busy_us": 999.30859375,
+          "overlap_with_compute_us": 0,
+          "overlap_fraction": 0.0
+        }
+      },
+      "ce-full-overlap": {
+        "graph_median_us": 1138.9919916788738,
+        "per_layer_median_us": 142.37399895985922,
+        "graph_samples_us": [
+          1138.9919916788738,
+          1139.4186814626057,
+          1137.8773053487141,
+          1137.3066902160645,
+          1138.1333669026692,
+          1138.3999983469646,
+          1139.1359965006511,
+          1140.8426761627197,
+          1139.0026410420735
+        ],
+        "max_abs_vs_local": 0.0,
+        "bytes_per_graph": 536903680,
+        "cupti": {
+          "trace": "/tmp/sglang-layered-kv-operator/ce-traces/contiguous-16384-ce-full-overlap.json.gz",
+          "large_memcpy_count": 8,
+          "large_memcpy_bytes": 536903680,
+          "expected_bytes_verified": true,
+          "memcpy_names": [
+            "Memcpy PtoP (Device -> Device)"
+          ],
+          "memcpy_streams": [
+            7
+          ],
+          "large_memcpy_busy_us": 1049.20703125,
+          "overlap_with_compute_us": 673.5244140625,
+          "overlap_fraction": 0.6419366188006568
+        }
+      }
+    }
+  },
+  "fragmented_32k": {
+    "args": {
+      "owner": 0,
+      "compute": 2,
+      "batch": 4,
+      "length": 2048,
+      "capacity": 32768,
+      "layers": 8,
+      "samples": 9,
+      "iterations": 6,
+      "seed": 42,
+      "layout": "fragmented",
+      "modes": [
+        "local",
+        "direct",
+        "ce-full-serial",
+        "ce-full-overlap"
+      ],
+      "trace_dir": "/tmp/sglang-layered-kv-operator/ce-traces",
+      "output": "/tmp/sglang-layered-kv-operator/ce-32k-frag.json"
+    },
+    "model_window": "Qwen3-4B shapes, synthetic BF16 weights, RMSNorm/QKV/self-attention/O/SwiGLU/down, no RoPE",
+    "gpu": "NVIDIA GB200",
+    "torch": "2.14.1+cu130",
+    "cuda": "13.0",
+    "variants": {
+      "local": {
+        "graph_median_us": 655.6746562321981,
+        "per_layer_median_us": 81.95933202902476,
+        "graph_samples_us": [
+          662.6826524734497,
+          655.7066837946574,
+          654.7466516494751,
+          655.6853453318278,
+          655.2960077921549,
+          655.5573145548502,
+          655.8453241984049,
+          655.6746562321981,
+          655.072013537089
+        ],
+        "max_abs_vs_local": 0.0
+      },
+      "direct": {
+        "graph_median_us": 975.536028544108,
+        "per_layer_median_us": 121.9420035680135,
+        "graph_samples_us": [
+          977.2853056589762,
+          976.0426680246989,
+          975.4186471303304,
+          975.4559993743896,
+          975.536028544108,
+          975.3973484039307,
+          975.6906827290853,
+          975.9840170542399,
+          975.3386974334717
+        ],
+        "max_abs_vs_local": 0.0
+      },
+      "ce-full-serial": {
+        "graph_median_us": 2756.741205851237,
+        "per_layer_median_us": 344.5926507314046,
+        "graph_samples_us": [
+          2758.666674296061,
+          2756.741205851237,
+          2759.183883666992,
+          2755.2318572998047,
+          2754.096031188965,
+          2749.8292922973633,
+          2758.981386820475,
+          2750.7146199544272,
+          2758.255958557129
+        ],
+        "max_abs_vs_local": 0.0,
+        "bytes_per_graph": 1073774592,
+        "cupti": {
+          "trace": "/tmp/sglang-layered-kv-operator/ce-traces/fragmented-32768-ce-full-serial.json.gz",
+          "large_memcpy_count": 8,
+          "large_memcpy_bytes": 1073774592,
+          "expected_bytes_verified": true,
+          "memcpy_names": [
+            "Memcpy PtoP (Device -> Device)"
+          ],
+          "memcpy_streams": [
+            7
+          ],
+          "large_memcpy_busy_us": 1975.8876953125,
+          "overlap_with_compute_us": 0,
+          "overlap_fraction": 0.0
+        }
+      },
+      "ce-full-overlap": {
+        "graph_median_us": 2115.3066953023276,
+        "per_layer_median_us": 264.41333691279095,
+        "graph_samples_us": [
+          2115.5999501546225,
+          2115.450700124105,
+          2114.837328592936,
+          2116.3199742635093,
+          2116.367975870768,
+          2114.352067311605,
+          2115.3066953023276,
+          2113.231976826986,
+          2113.983949025472
+        ],
+        "max_abs_vs_local": 0.0,
+        "bytes_per_graph": 1073774592,
+        "cupti": {
+          "trace": "/tmp/sglang-layered-kv-operator/ce-traces/fragmented-32768-ce-full-overlap.json.gz",
+          "large_memcpy_count": 8,
+          "large_memcpy_bytes": 1073774592,
+          "expected_bytes_verified": true,
+          "memcpy_names": [
+            "Memcpy PtoP (Device -> Device)"
+          ],
+          "memcpy_streams": [
+            7
+          ],
+          "large_memcpy_busy_us": 2023.712890625,
+          "overlap_with_compute_us": 673.5322265625,
+          "overlap_fraction": 0.33282005055296526
+        }
+      }
+    }
+  }
+}

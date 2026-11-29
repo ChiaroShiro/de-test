@@ -3,6 +3,10 @@
   "devices": [0, 1, 2, 3],
   "prefill_tokens": 16384,
   "decode_tokens": 16384,
+  "decode_attention": "direct",
+  "decode_cuda_graph": true,
+  "decode_overlap_schedule": true,
+  "prefill_prefix_only": true,
   "page_size": 1,
   "reserve_bytes": 2147483648,
   "connect_timeout": 1800.0

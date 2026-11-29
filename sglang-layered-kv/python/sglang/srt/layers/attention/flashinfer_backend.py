@@ -30,7 +30,10 @@ from sglang.kernels.ops.attention.utils import (
 )
 from sglang.srt.dllm.config import DllmConfig
 from sglang.srt.environ import envs
-from sglang.srt.layers.attention.base_attn_backend import AttentionBackend
+from sglang.srt.layers.attention.base_attn_backend import (
+    AttentionBackend,
+    SharedReadEnds,
+)
 from sglang.srt.layers.quantization.fp4_kv_cache_quant_method import (
     KVCacheAttentionAccessKind,
 )
@@ -323,6 +326,15 @@ class FlashInferAttnBackend(AttentionBackend):
     # can never carry more seqs than the pool.
     extend_dummy_seqs_capped_by_req_pool: bool = True
 
+    def shared_read_ends(self, fm: ForwardMode) -> SharedReadEnds:
+        if self.layered_kv_pool is not None and fm.is_decode():
+            # Fused layers read req_to_token throughout replay. The PD sender
+            # may also start writing a recycled destination as soon as the
+            # scheduler publishes it. Order that publication after the full
+            # graph, including stores from a redundant in-flight decode step.
+            return SharedReadEnds.POST_REPLAY
+        return super().shared_read_ends(fm)
+
     def __init__(
         self,
         model_runner: ModelRunner,
@@ -337,6 +349,20 @@ class FlashInferAttnBackend(AttentionBackend):
 
         self.req_to_token_pool = model_runner.req_to_token_pool
         self.token_to_kv_pool = model_runner.token_to_kv_pool
+        self.layered_kv_pool = (
+            self.token_to_kv_pool
+            if getattr(self.token_to_kv_pool, "layered_kv_enabled", False)
+            else None
+        )
+        self.fused_peer_layers = (
+            self.layered_kv_pool.fused_decode_layers
+            if self.layered_kv_pool
+            else frozenset()
+        )
+        self.decode_needs_flashinfer_plan = (
+            not self.fused_peer_layers
+            or len(self.fused_peer_layers) < self.token_to_kv_pool.layer_num
+        )
         self.kv_index_translator = model_runner.kv_index_translator
         self._swa_kv_pool: Optional[BaseSWAKVPool] = self._resolve_swa_kv_pool(
             model_runner
@@ -554,6 +580,30 @@ class FlashInferAttnBackend(AttentionBackend):
                 )
             )
 
+        self.owner_decode = None
+        if (
+            self.layered_kv_pool is not None
+            and self.layered_kv_pool.owner_decode_layers
+        ):
+            from sglang.srt.mem_cache.layered_kv.owner_flashinfer import OwnerFlashInfer
+
+            if self.decode_backend != "fa2" or not self.decode_use_tensor_cores:
+                raise ValueError(
+                    "Layered owner execution requires FlashInfer FA2 tensor-core decode"
+                )
+            self.owner_decode = OwnerFlashInfer(
+                self.layered_kv_pool,
+                self.workspace_buffer,
+                layer_ids=self.layered_kv_pool.owner_decode_layers,
+            )
+            logger.info(
+                "Layered decode DP%d runs FlashInfer on %d remote layers' owners, "
+                "using %.3f GiB of owner-local workspace per decode replica",
+                self.layered_kv_pool.replica_rank,
+                len(self.owner_decode.layers),
+                self.owner_decode.workspace_bytes / (1 << 30),
+            )
+
         # Create indices updater
         if not skip_prefill:
             self.indices_updater_prefill = FlashInferIndicesUpdaterPrefill(
@@ -742,6 +792,10 @@ class FlashInferAttnBackend(AttentionBackend):
         forward_batch: ForwardBatch,
         in_capture: bool = False,
     ):
+        # CUDA graph replay does not execute Python layer scopes. Verify the
+        # owning broker's lifetime before scheduling a graph that reads its IPC mappings.
+        if self.layered_kv_pool is not None:
+            self.layered_kv_pool.check_alive()
         bs = forward_batch.batch_size
         req_pool_indices = forward_batch.req_pool_indices
         seq_lens = forward_batch.seq_lens
@@ -751,6 +805,12 @@ class FlashInferAttnBackend(AttentionBackend):
         forward_mode = forward_batch.forward_mode
         spec_info = forward_batch.spec_info
 
+        if forward_mode.is_decode_or_idle() and not self.decode_needs_flashinfer_plan:
+            # Every captured attention kernel reads the graph runner's stable
+            # request/length buffers and the request table directly. No packed
+            # index stream or FlashInfer wrapper is consumed by this graph.
+            self.forward_metadata = DecodeMetadata([])
+            return
         if (
             spec_info is not None
             and spec_info.ragged_verify_layout is not None
@@ -1007,18 +1067,21 @@ class FlashInferAttnBackend(AttentionBackend):
             )
 
         if forward_batch.forward_mode.is_decode_or_idle():
-            self.indices_updater_decode.update(
-                forward_batch.seq_lens,
-                forward_batch.seq_lens_cpu,
-                forward_batch.seq_lens_sum,
-                decode_wrappers=self.decode_wrappers,
-                encoder_lens=forward_batch.encoder_lens,
-                spec_info=forward_batch.spec_info,
-                fixed_split_size=self.decode_split_tile_size,
-                disable_split_kv=False,
-                req_pool_indices=forward_batch.req_pool_indices,
-                plan=forward_batch.kv_loc_plan,
-            )
+            # Direct peer decode reads req_to_token in the kernel. A mixed
+            # local/peer batch still needs FlashInfer's plan for local layers.
+            if self.decode_needs_flashinfer_plan:
+                self.indices_updater_decode.update(
+                    forward_batch.seq_lens,
+                    forward_batch.seq_lens_cpu,
+                    forward_batch.seq_lens_sum,
+                    decode_wrappers=self.decode_wrappers,
+                    encoder_lens=forward_batch.encoder_lens,
+                    spec_info=forward_batch.spec_info,
+                    fixed_split_size=self.decode_split_tile_size,
+                    disable_split_kv=False,
+                    req_pool_indices=forward_batch.req_pool_indices,
+                    plan=forward_batch.kv_loc_plan,
+                )
             self.forward_metadata = DecodeMetadata(
                 self.decode_wrappers, swa_out_cache_loc=swa_out_cache_loc
             )
@@ -1527,10 +1590,6 @@ class FlashInferAttnBackend(AttentionBackend):
         forward_batch: ForwardBatch,
         save_kv_cache=True,
     ):
-        decode_wrapper = self.forward_metadata.decode_wrappers[
-            self._get_wrapper_idx(layer)
-        ]
-
         if k is not None:
             assert v is not None
             if save_kv_cache:
@@ -1545,6 +1604,18 @@ class FlashInferAttnBackend(AttentionBackend):
                     v,
                     *self._kv_write_scales(layer),
                 )
+
+        q = q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim)
+        if layer.layer_id in self.fused_peer_layers:
+            o = self.token_to_kv_pool.forward_fused_decode(q, layer)
+            return o.view(-1, layer.tp_q_head_num * layer.head_dim)
+
+        decode_wrapper = self.forward_metadata.decode_wrappers[
+            self._get_wrapper_idx(layer)
+        ]
+        if self.owner_decode is not None and layer.layer_id in self.owner_decode.layers:
+            o = self.owner_decode.forward(q, layer, decode_wrapper)
+            return o.view(-1, layer.tp_q_head_num * layer.head_dim)
 
         if self.decode_uses_dequant_workspace:
             kv_cache = (
@@ -1564,7 +1635,7 @@ class FlashInferAttnBackend(AttentionBackend):
 
         # Call the wrapped function
         o = decode_wrapper.forward(
-            q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim),
+            q,
             kv_cache,
             sm_scale=layer.scaling,
             logits_soft_cap=layer.logit_cap,

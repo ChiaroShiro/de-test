@@ -32,15 +32,18 @@ class LayeredKVClient:
         self._socket = None
         self._mappings = []
         self._buffers = {}
+        self._owner_views = {}
         if dtype not in (torch.float16, torch.bfloat16):
             raise ValueError("Layered KV supports only FP16 and BF16")
         if page_size != cfg.page_size or replica_rank not in (0, 1):
             raise ValueError("Layered KV requires matching page size and DP=2")
         self.replica_rank = replica_rank
+        self.role = role
         dev = torch.device(device)
         if dev.type != "cuda":
             raise ValueError("Layered KV requires CUDA")
         ordinal = dev.index if dev.index is not None else torch.cuda.current_device()
+        self._device = torch.device("cuda", ordinal)
         expected = cfg.devices[(0 if role == "prefill" else 2) + replica_rank]
         if ordinal != expected:
             raise ValueError(
@@ -82,7 +85,7 @@ class LayeredKVClient:
             if "error" in response:
                 raise RuntimeError(response["error"])
             self.session_id = response["session_id"]
-            self.owners = response["owners"]
+            self.owners = tuple(response["owners"])
             layer_bytes = (
                 4
                 * (cfg.prefill_tokens + cfg.decode_tokens + 2 * page_size)
@@ -93,12 +96,15 @@ class LayeredKVClient:
             if (
                 len(response["handles"]) != layer_num
                 or response["layer_bytes"] != layer_bytes
+                or self.owners != cfg.owners(layer_num)
             ):
                 raise RuntimeError("Layered KV service returned incompatible geometry")
-            for encoded in response["handles"]:
-                mapping = native.import_handle(
-                    base64.b64decode(encoded, validate=True), layer_bytes, ordinal
-                )
+            self._handles = [
+                base64.b64decode(encoded, validate=True)
+                for encoded in response["handles"]
+            ]
+            for handle in self._handles:
+                mapping = native.import_handle(handle, layer_bytes, ordinal)
                 self._mappings.append(mapping)
             for buffer_role in ("prefill", "decode"):
                 rows = cfg.capacity(buffer_role) + page_size
@@ -132,6 +138,29 @@ class LayeredKVClient:
     def capacity(self, role):
         return self.config.capacity(role)
 
+    def owner_kv_buffers(self, layer_id):
+        """Map this replica's two planes into the physical owner's CUDA context."""
+        if self._socket is None:
+            raise RuntimeError("Layered KV client has been closed")
+        keys, values = self.buffers(self.role)
+        owner = self.config.devices[self.owners[layer_id]]
+        planes = keys[layer_id], values[layer_id]
+        if owner == self._device.index:
+            return planes
+        if layer_id not in self._owner_views:
+            mapping = native.import_handle(
+                self._handles[layer_id], self._mappings[layer_id].numel(), owner
+            ).view(planes[0].dtype)
+            # Both mappings describe the entire exported allocation. Reuse the
+            # original D replica's offsets, including its role's reserved page.
+            self._owner_views[layer_id] = tuple(
+                mapping.narrow(0, plane.storage_offset(), plane.numel()).view(
+                    plane.shape
+                )
+                for plane in planes
+            )
+        return self._owner_views[layer_id]
+
     def check_alive(self):
         if self._socket is None:
             raise RuntimeError("Layered KV client has been closed")
@@ -146,9 +175,15 @@ class LayeredKVClient:
         # Do not explicitly release mappings here: pool views may still hold
         # references. Tensor deleters close each mapping at its true last use.
         if self._socket is not None:
-            torch.cuda.synchronize()
-            self._socket.close()
-            self._socket = None
+            try:
+                devices = {self._device} | {
+                    keys.device for keys, _ in self._owner_views.values()
+                }
+                for device in devices:
+                    torch.cuda.synchronize(device)
+            finally:
+                self._socket.close()
+                self._socket = None
 
 
 def connect_pool(**kwargs):

@@ -54,14 +54,17 @@ class LayeredKVManager(CommonKVManager):
     kv_status_msg_carries_reason = True
     reports_transfer_latency = True
 
-    def __init__(self, args, disaggregation_mode, server_args, is_mla_backend=False):
-        from sglang.srt.mem_cache.layered_kv.pool import get_layered_pool
-
-        self.pool = get_layered_pool()
-        if self.pool is None:
+    def __init__(
+        self, args, disaggregation_mode, server_args, is_mla_backend=False, *, pool
+    ):
+        if not getattr(pool, "layered_kv_enabled", False) or (
+            pool.role != disaggregation_mode.value
+            or pool.replica_rank != args.system_dp_rank
+        ):
             raise ValueError(
-                "The layered transfer backend requires --enable-layered-kv"
+                "The layered transfer backend requires this PD replica's layer-owned pool"
             )
+        self.pool = pool
         if is_mla_backend or args.state_types or args.num_draft_entries:
             raise ValueError("Layered PD supports full-attention MHA/GQA KV only")
         if envs.SGLANG_MOONCAKE_CUSTOM_MEM_POOL.get() == "INTRA_NODE_NVLINK":
@@ -86,6 +89,7 @@ class LayeredKVManager(CommonKVManager):
         self._session = uuid.uuid4().hex
         self._transfer_lock = threading.RLock()
         self._decode_destinations = {}
+        self._received_aux = set()
         self._stopped = False
         self._thread = threading.Thread(target=self._control_loop, daemon=True)
         self._thread.start()
@@ -130,6 +134,7 @@ class LayeredKVManager(CommonKVManager):
         indices = self._validate_pages(kv_indices, "decode")
         with self._transfer_lock:
             self._decode_destinations[bootstrap_room] = aux_index
+            self._received_aux.discard(bootstrap_room)
         metadata = {
             "room": int(bootstrap_room),
             "session": self._session,
@@ -168,7 +173,7 @@ class LayeredKVManager(CommonKVManager):
         capacity = k_buffers[0].shape[0]
         page_size = self.kv_args.page_size
         if indices.size and (
-            int(indices.min()) < 0 or (int(indices.max()) + 1) * page_size > capacity
+            int(indices.min()) < 1 or (int(indices.max()) + 1) * page_size > capacity
         ):
             raise ValueError(f"Layered PD {role} page index is out of bounds")
         return indices.astype(np.int64, copy=False)
@@ -271,10 +276,18 @@ class LayeredKVManager(CommonKVManager):
                 AuxDataCodec.deserialize_data_to_buffer(
                     self.kv_args, index, aux_index, row
                 )
+            self._received_aux.add(room)
             return
         parsed = self.parse_kv_status_message(msg)
         if parsed is not None:
             room, status, rank, reason = parsed
+            if status == KVPoll.Success and room not in self._received_aux:
+                # Metadata describes the first token and is part of the
+                # handoff. An invalid/missing AUX frame cannot authorize decode.
+                status = KVPoll.Failed
+                reason = (
+                    "Layered PD transfer completed without valid auxiliary metadata"
+                )
             self.apply_prefill_status(
                 bootstrap_room=room,
                 status=status,
@@ -296,17 +309,15 @@ class LayeredKVManager(CommonKVManager):
         indices_event=None,
         trace_ctx=None,
     ):
-        from sglang.srt.mem_cache.layered_kv.native import copy_rows
-
         # Synchronous handoff deliberately keeps source slots alive until the
         # GPU work finishes. The decode layer-prefetch pipeline is independent.
         with self._transfer_lock:
             if self.request_status.get(bootstrap_room) != KVPoll.WaitingForInput:
                 return
-            stream = torch.cuda.current_stream()
+            stream = torch.cuda.current_stream(self.pool.device)
             try:
                 if wait_event is not None:
-                    wait_event.synchronize()
+                    stream.wait_event(wait_event)
                 if indices_event is not None:
                     indices_event.synchronize()
                 if isinstance(kv_indices, torch.Tensor):
@@ -321,20 +332,9 @@ class LayeredKVManager(CommonKVManager):
                 destination = next(iter(destinations.values()))
                 source_pages = self._validate_pages(kv_indices, "prefill")
                 dest_pages = destination.indices[index_slice]
-                if len(source_pages) != len(dest_pages):
-                    raise ValueError("Layered PD source/destination length mismatch")
-                page_size = self.kv_args.page_size
-                offset = np.arange(page_size, dtype=np.int64)
-                source_rows = (source_pages[:, None] * page_size + offset).reshape(-1)
-                dest_rows = (dest_pages[:, None] * page_size + offset).reshape(-1)
-                src = torch.as_tensor(source_rows, device="cuda", dtype=torch.int64)
-                dst = torch.as_tensor(dest_rows, device="cuda", dtype=torch.int64)
-                source_k, source_v = self.pool.role_buffers("prefill")
-                dest_k, dest_v = self.pool.role_buffers(
-                    "decode", replica_rank=destination.replica_rank
+                self.pool.copy_pages_to_decode(
+                    source_pages, dest_pages, destination.replica_rank, num_kv_tokens
                 )
-                for source, target in zip(source_k + source_v, dest_k + dest_v):
-                    copy_rows(source, target, src, dst)
                 stream.synchronize()
                 if is_last_chunk:
                     self._validate_aux_index(aux_index)
@@ -420,6 +420,7 @@ class LayeredKVReceiver(CommonKVReceiver):
         with self.kv_mgr._transfer_lock:
             super().clear()
             self.kv_mgr._decode_destinations.pop(self.bootstrap_room, None)
+            self.kv_mgr._received_aux.discard(self.bootstrap_room)
 
 
 LayeredKVBootstrapServer = CommonKVBootstrapServer

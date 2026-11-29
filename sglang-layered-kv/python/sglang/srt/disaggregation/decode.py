@@ -768,6 +768,11 @@ class DecodePreallocQueue(DecodeHiCachePreallocMixin):
             DisaggregationMode.DECODE,
             self.scheduler.server_args,
             self.is_mla_backend,
+            **(
+                {"pool": self.token_to_kv_pool}
+                if self.transfer_backend == TransferBackend.LAYERED
+                else {}
+            ),
         )
         if (
             get_disagg().disaggregation_decode_host_receive_threshold < 1

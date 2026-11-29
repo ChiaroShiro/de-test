@@ -133,9 +133,9 @@ class RadixAttention(nn.Module):
                 v = v.view(-1, self.tp_v_head_num, self.v_head_dim)
         pool = get_token_to_kv_pool()
         if getattr(pool, "layered_kv_enabled", False):
-            # This mode explicitly uses eager attention.  Enter before any KV
-            # store, and retire the slot after attention and write-back have
-            # been enqueued; a getter-only hook cannot enforce this lifetime.
+            # Enter before the KV store. Staged layers retire their slot after
+            # attention and write-back; direct layers use the owner's mapping.
+            # FULL decode graphs capture these GPU operations with stable addresses.
             with pool.layer_scope(self, forward_batch):
                 return get_attn_backend().forward(
                     q, k, v, self, forward_batch, save_kv_cache, **kwargs

@@ -21,6 +21,11 @@ class LayeredKVConfig:
     layer_owners: tuple[int, ...] | None = None
     reserve_bytes: int = 2 * 1024**3
     connect_timeout: float = 600.0
+    # Preserve existing JSON configurations. The GB200 example selects direct.
+    decode_attention: str = "staged"
+    decode_cuda_graph: bool = False
+    decode_overlap_schedule: bool = False
+    prefill_prefix_only: bool = False
 
     def capacity(self, role: str) -> int:
         if role not in ("prefill", "decode"):
@@ -32,6 +37,26 @@ class LayeredKVConfig:
         if len(owners) != layers:
             raise ValueError("layer_owners must contain exactly one owner per layer")
         return owners
+
+    def needs_staging(self, role: str) -> bool:
+        return role == "prefill" or self.decode_attention == "staged"
+
+    def fused_layers(self, owners, replica_rank: int) -> frozenset[int]:
+        # Owner indices address cfg.devices. Decode replicas use entries 2 and 3.
+        return frozenset(
+            layer
+            for layer, owner in enumerate(owners)
+            if self.decode_attention == "fused_all"
+            or (self.decode_attention == "fused" and owner != 2 + replica_rank)
+        )
+
+    def owner_layers(self, owners, replica_rank: int) -> frozenset[int]:
+        return frozenset(
+            layer
+            for layer, owner in enumerate(owners)
+            if (self.decode_attention == "owner" and owner != 2 + replica_rank)
+            or (self.decode_attention == "owner_paired" and owner == replica_rank)
+        )
 
     def wire(self) -> dict:
         # JSON normalizes tuple/list representation for cross-process comparison.
@@ -64,6 +89,26 @@ def load_config(path: str) -> LayeredKVConfig:
         raise ValueError("reserve_bytes must be a nonnegative integer")
     if not math.isfinite(cfg.connect_timeout) or cfg.connect_timeout <= 0:
         raise ValueError("connect_timeout must be finite and positive")
+    if cfg.decode_attention not in (
+        "staged",
+        "direct",
+        "fused",
+        "fused_all",
+        "owner",
+        "owner_paired",
+    ):
+        raise ValueError(
+            "decode_attention must be staged, direct, fused, fused_all, owner or owner_paired"
+        )
+    for flag in ("decode_cuda_graph", "decode_overlap_schedule", "prefill_prefix_only"):
+        if type(getattr(cfg, flag)) is not bool:
+            raise ValueError(f"{flag} must be a boolean")
+    if cfg.decode_cuda_graph and cfg.decode_attention == "staged":
+        raise ValueError(
+            "decode_cuda_graph requires a decode path without history staging"
+        )
+    if cfg.decode_overlap_schedule and not cfg.decode_cuda_graph:
+        raise ValueError("decode_overlap_schedule requires decode_cuda_graph")
     if cfg.layer_owners is not None and (
         not cfg.layer_owners
         or any(type(d) is not int or d not in range(4) for d in cfg.layer_owners)

@@ -1,4 +1,4 @@
-"""Launch the GB200 layer-owned KV experiment and stop its memory owner last.
+"""Launch GB200 PD with local KV or layer-owned KV.
 
 Example: python examples/runtime/layered_kv/launch.py --model Qwen/Qwen3-4B
 Use --dry-run to print commands without importing SGLang or starting processes.
@@ -29,15 +29,15 @@ def _log(message: str) -> None:
 
 def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
     python = sys.executable
-    commands = {
-        "memory-service": [
+    commands = {}
+    if args.mode == "layered":
+        commands["memory-service"] = [
             python,
             "-m",
             "sglang.srt.mem_cache.layered_kv.service",
             "--config",
             str(config_path),
-        ],
-    }
+        ]
     # Ordinary DP replicas have separate distributed process groups. Leave
     # --nccl-port unset so PortArgs.init_new allocates a port for each replica;
     # a fixed per-role port would be reused by both DP0 and DP1.
@@ -85,13 +85,26 @@ def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
             "--disaggregation-mode",
             role,
             "--disaggregation-transfer-backend",
-            "layered",
+            "layered" if args.mode == "layered" else args.stock_transfer_backend,
             "--disaggregation-bootstrap-port",
             str(args.bootstrap_port),
-            "--enable-layered-kv",
-            "--layered-kv-config",
-            str(config_path),
         ]
+        if args.mode == "layered":
+            commands[role] += [
+                "--enable-layered-kv",
+                "--layered-kv-config",
+                str(config_path),
+            ]
+        elif args.mode in ("stock-eager", "stock-graph"):
+            commands[role] += [
+                "--disable-prefill-cuda-graph",
+                "--disable-radix-cache",
+                "--disable-overlap-schedule",
+                "--disaggregation-decode-retraction-backup",
+                "none",
+            ]
+            if args.mode == "stock-eager":
+                commands[role].append("--disable-decode-cuda-graph")
     commands["router"] = [
         python,
         "-m",
@@ -134,24 +147,22 @@ def _wait_service(path: Path, children, stopped, timeout: float) -> bool:
     return False
 
 
-def _wait_health(ports: list[int], children, stopped, timeout: float) -> bool:
+def _wait_http(urls: list[str], children, stopped, timeout: float) -> bool:
     deadline = time.monotonic() + timeout
-    remaining = set(ports)
+    remaining = set(urls)
     # Local readiness probes must not follow inherited HTTP proxy settings.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     while remaining and not stopped.is_set():
         _check_children(children)
-        for port in tuple(remaining):
+        for url in tuple(remaining):
             try:
-                with opener.open(
-                    f"http://127.0.0.1:{port}/health", timeout=1
-                ) as response:
+                with opener.open(url, timeout=3) as response:
                     if response.status == 200:
-                        remaining.remove(port)
+                        remaining.remove(url)
             except (OSError, urllib.error.URLError):
                 pass
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"HTTP readiness timed out on ports {sorted(remaining)}")
+        if remaining and time.monotonic() >= deadline:
+            raise TimeoutError(f"HTTP readiness timed out for {sorted(remaining)}")
         if remaining:
             stopped.wait(0.5)
     return not stopped.is_set()
@@ -214,6 +225,16 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default="Qwen/Qwen3-4B")
     parser.add_argument(
+        "--mode",
+        choices=("layered", "stock-eager", "stock-graph", "stock"),
+        default="layered",
+    )
+    parser.add_argument(
+        "--stock-transfer-backend",
+        choices=("mooncake", "mooncake_tcp", "nixl"),
+        default="mooncake",
+    )
+    parser.add_argument(
         "--config", type=Path, default=Path(__file__).with_name("gb200.json")
     )
     parser.add_argument("--dry-run", action="store_true")
@@ -242,9 +263,7 @@ def main() -> int:
         args.bootstrap_port,
     ]
     if len(set(ports)) != len(ports) or any(not 1 <= port <= 65535 for port in ports):
-        parser.error(
-            "All HTTP and bootstrap ports must be distinct and in 1..65535"
-        )
+        parser.error("All HTTP and bootstrap ports must be distinct and in 1..65535")
     for name in ("context_length", "max_running_requests", "chunked_prefill_size"):
         if getattr(args, name) <= 0:
             parser.error(f"--{name.replace('_', '-')} must be positive")
@@ -268,11 +287,11 @@ def main() -> int:
     if not sys.platform.startswith("linux"):
         parser.error("Launching requires Linux, CUDA and four GB200 GPUs")
     socket_path = Path(config["socket_path"])
-    if os.path.lexists(socket_path):
+    if args.mode == "layered" and os.path.lexists(socket_path):
         parser.error(
             f"Service socket already exists: {socket_path}; choose a fresh config path"
         )
-    if not socket_path.parent.is_dir():
+    if args.mode == "layered" and not socket_path.parent.is_dir():
         parser.error(
             f"Service socket parent directory does not exist: {socket_path.parent}"
         )
@@ -292,20 +311,31 @@ def main() -> int:
         _log(f"Started {name}, process group {children[name].pid}")
 
     try:
-        start("memory-service")
-        if _wait_service(socket_path, children, stopped, args.startup_timeout):
+        if args.mode == "layered":
+            start("memory-service")
+        if args.mode != "layered" or _wait_service(
+            socket_path, children, stopped, args.startup_timeout
+        ):
             # Both roles must start before waiting for readiness: the memory
             # service allocates only after all four replicas have loaded weights.
             start("prefill")
             start("decode")
-            if _wait_health(
-                [args.prefill_port, args.decode_port],
+            if _wait_http(
+                [
+                    f"http://127.0.0.1:{args.prefill_port}/ready",
+                    f"http://127.0.0.1:{args.decode_port}/ready",
+                ],
                 children,
                 stopped,
                 args.startup_timeout,
             ):
                 start("router")
-                if _wait_health([args.port], children, stopped, args.startup_timeout):
+                if _wait_http(
+                    [f"http://127.0.0.1:{args.port}/readiness"],
+                    children,
+                    stopped,
+                    args.startup_timeout,
+                ):
                     _log(
                         f"Ready: http://{args.host}:{args.port}; Ctrl+C stops all processes"
                     )

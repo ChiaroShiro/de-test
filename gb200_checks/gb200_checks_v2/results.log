@@ -1,0 +1,27 @@
+GPU: NVIDIA GB200, SM 10.0, 152 SMs
+DSM  CTA0: SM 0 (end 0)
+DSM  CTA1: SM 1 (end 1)
+DSM  CTA2: SM 16 (end 16)
+DSM  CTA3: SM 17 (end 17)
+DSM  CTA0 read CTA3: 103 (expect 103); CTA3 saw write: 777 (expect 777)  PASS
+DSM  CTA0 -> CTA3 (different SMs): local 29.0 | peer 222.0 cycles/load | peer/local 7.65x
+DSM  CTA3 -> CTA0 (different SMs): local 29.0 | peer 223.0 cycles/load | peer/local 7.69x
+DSM  4 KiB per CTA, 2 senders: local 19.36 GB/s (payload, includes cluster sync) PASS
+DSM  4 KiB per CTA, 2 senders: peer  17.29 GB/s (payload, includes cluster sync) PASS
+Tasks: 32768, threads/CTA: 32, atomic worker CTAs: 4864, CLC logical CTAs: 32768
+atomic PASS  32768/32768 correct, exactly once; queue claims=27904
+CLC    PASS  32768/32768 correct, exactly once; stolen=27904
+GPU median of 11: atomic 0.0271 ms | CLC 0.0268 ms | atomic/CLC 1.013x (>1: CLC faster)
+Tasks: 327680, threads/CTA: 32, atomic worker CTAs: 4864, CLC logical CTAs: 327680
+atomic PASS  327680/327680 correct, exactly once; queue claims=322816
+CLC    PASS  327680/327680 correct, exactly once; stolen=322816
+GPU median of 11: atomic 0.2214 ms | CLC 0.1967 ms | atomic/CLC 1.126x (>1: CLC faster)
+Operand SMEM per CTA: A=16384 B, B=16384 B; full B tile=32768 B
+Grid launched: 2, 1, 1
+Cluster launched: 2, 1, 1
+Execution is successful.
+2-CTA MMA PASS  256x256x64 FP16 GEMM checked against CPU reference
+GEMM 4096x4096x4096 FP16/FP32, same inputs; 9 batches x 20 GEMMs per mode
+1-CTA PASS  median 0.1521 ms/GEMM  903.4 TFLOP/s  batch range 0.1512..0.1530 ms/GEMM
+2-CTA PASS  median 0.1519 ms/GEMM  904.6 TFLOP/s  batch range 0.1515..0.1531 ms/GEMM
+1-CTA/2-CTA 1.001x (>1: 2-CTA faster)

@@ -56,7 +56,7 @@ class Disagg(msgspec.Struct):
         bool,
         "Experimental single-host four-GPU layer-owned KV pool for two TP1 "
         "prefill replicas and two TP1 decode replicas (DP2 per role), with "
-        "TMA double-buffered layer prefetch.",
+        "staged, direct, fused or owner-side attention selected in the shared config.",
     ] = False
     layered_kv_config: A[
         Optional[str],

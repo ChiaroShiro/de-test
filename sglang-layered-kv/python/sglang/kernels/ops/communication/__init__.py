@@ -17,6 +17,17 @@ __all__ = []
 
 register_kernel(
     KernelSpec(
+        op="communication.peer_kv_decode",
+        backend=KernelBackend.JIT,
+        target="sglang.kernels.ops.communication.peer_kv_decode:peer_kv_decode",
+        capabilities=frozenset(
+            {CapabilityRequirement.cuda(min_sm=(10, 0), max_sm=(10, 0))}
+        ),
+    )
+)
+
+register_kernel(
+    KernelSpec(
         op="communication.moe_finalize_shared_gate_all_reduce",
         backend=KernelBackend.JIT,
         target="sglang.kernels.ops.communication.all_reduce_fusion:moe_finalize_shared_gate_all_reduce",

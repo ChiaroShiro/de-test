@@ -52,6 +52,13 @@ class MemoryService:
         ):
             raise ValueError("KV must use FP16/BF16 with 16-byte-aligned token rows")
         owners = cfg.owners(layers)
+        if cfg.decode_attention in ("fused", "fused_all") and (
+            geom["dtype"] != "torch.bfloat16" or dim != 128
+        ):
+            raise ValueError(
+                "Fused layered decode requires BF16 KV and head_dim=128. "
+                "Select direct or staged for other supported KV shapes."
+            )
         layer_bytes = (
             4
             * (cfg.prefill_tokens + cfg.decode_tokens + 2 * cfg.page_size)
@@ -73,8 +80,12 @@ class MemoryService:
                     raise ValueError(
                         f"CUDA peer access is unavailable between {device} and {peer}"
                     )
-            capacity = cfg.capacity("prefill" if index < 2 else "decode")
-            staging = 4 * (capacity + cfg.page_size) * heads * dim * 2
+            role = "prefill" if index < 2 else "decode"
+            staging = (
+                4 * (cfg.capacity(role) + cfg.page_size) * heads * dim * 2
+                if cfg.needs_staging(role)
+                else 0
+            )
             canonical = owners.count(index) * layer_bytes
             with torch.cuda.device(device):
                 free, _ = torch.cuda.mem_get_info()
