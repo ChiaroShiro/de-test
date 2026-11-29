@@ -1,0 +1,31 @@
+model_provider = "OpenAI"
+model = "gpt-6.2-astra"
+review_model = "gpt-6-astra"
+model_reasoning_effort = "high"
+service_tier = "fast"
+model_context_window = 1000000
+model_auto_compact_token_limit = 900000
+disable_response_storage = true
+network_access = "enabled"
+web_search = "live"
+approvals_reviewer = "auto_review"
+
+[model_providers.OpenAI]
+name = "OpenAI"
+base_url = "https://cpa0.shgao.top/v1"
+wire_api = "responses"
+requires_openai_auth = false
+# 在服务器上填写网关密钥。
+experimental_bearer_token = ""
+
+[features]
+fast_mode = true
+plan_tool = true
+apply_patch_freeform = true
+view_image_tool = true
+unified_exec = false
+streamable_shell = false
+rmcp_client = true
+
+[sandbox_workspace_write]
+network_access = true
