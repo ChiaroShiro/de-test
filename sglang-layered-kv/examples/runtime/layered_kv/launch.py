@@ -59,6 +59,11 @@ def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
             "1",
             "--dp-size",
             "2",
+            # The DP-aware router selects a replica independently of its random
+            # bootstrap room. Register the actual prefill rank instead of
+            # requiring it to equal bootstrap_room % dp_size.
+            "--load-balance-method",
+            "round_robin",
             "--base-gpu-id",
             str(base),
             "--dtype",

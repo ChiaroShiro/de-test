@@ -60,9 +60,11 @@ class MemoryService:
             * 2
         )
         for index, device in enumerate(cfg.devices):
-            if torch.cuda.get_device_capability(device)[0] != 10:
+            capability = torch.cuda.get_device_capability(device)
+            if capability != (10, 0):
                 raise ValueError(
-                    "This experimental implementation requires SM100/Blackwell GPUs"
+                    "Layered KV requires SM100 (GB200), matching its native extension; "
+                    f"GPU {device} has compute capability {capability}"
                 )
             for peer in cfg.devices:
                 if peer != device and not torch.cuda.can_device_access_peer(

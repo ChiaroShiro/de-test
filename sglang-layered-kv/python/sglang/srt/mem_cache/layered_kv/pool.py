@@ -143,8 +143,13 @@ class LayeredKVPool(MHATokenToKVPool):
         return self._connection.buffers(role, replica_rank)
 
     def begin_forward(self, forward_batch):
-        if self._failed or self._closed:
-            raise RuntimeError("Layered KV pool is failed or closed")
+        if self._failed:
+            raise RuntimeError(
+                "Layered KV cannot resume after an interrupted forward: "
+                "KV writes may be incomplete. Restart the shared KV session."
+            )
+        if self._closed:
+            raise RuntimeError("Layered KV pool is closed")
         self._connection.check_alive()
         mode = forward_batch.forward_mode
         if not (mode.is_decode() or mode.is_extend()):
@@ -249,6 +254,9 @@ class LayeredKVPool(MHATokenToKVPool):
             yield
             self._finish_layer(layer.layer_id)
         except BaseException:
+            # Prefetch or authoritative writes may already be in flight, with
+            # only part of the batch committed. There is no rollback protocol;
+            # resetting layer counters would allow reuse of inconsistent KV.
             self._failed = True
             raise
 
@@ -309,6 +317,8 @@ class LayeredKVPool(MHATokenToKVPool):
         raise NotImplementedError("Layered KV does not support CPU KV offload")
 
     def close(self):
+        from sglang.srt.mem_cache.layered_kv import native
+
         global _POOL
         if self._closed:
             return
@@ -316,8 +326,14 @@ class LayeredKVPool(MHATokenToKVPool):
         # CUDA IPC mappings must outlive every in-flight reader and writer.
         try:
             torch.cuda.synchronize(self.device)
+            # Release the native wrappers' completion-event/tensor references
+            # only after GPU completion has been established. On CUDA failure
+            # they stay retained until worker exit, as do the owner's buffers.
+            native.drain()
         finally:
-            if self._connection is not None:
-                self._connection.close()
-            if _POOL is self:
-                _POOL = None
+            try:
+                if self._connection is not None:
+                    self._connection.close()
+            finally:
+                if _POOL is self:
+                    _POOL = None

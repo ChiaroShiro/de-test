@@ -51,7 +51,11 @@ def configure_layered_kv(server_args):
     if cfg.page_size is not None and cfg.page_size != config.page_size:
         raise ValueError("--page-size must match layered-kv-config")
     if cfg.kv_cache_dtype not in ("auto", "bf16", "bfloat16"):
-        raise ValueError("Layered KV supports FP16/BF16 KV only")
+        raise ValueError(
+            "Layered KV supports FP16/BF16 KV only. Use --dtype float16 "
+            "--kv-cache-dtype auto for FP16, or --kv-cache-dtype bfloat16 "
+            "for BF16; upstream does not accept fp16/float16 KV dtype names."
+        )
     if cfg.disaggregation_transfer_backend not in ("mooncake", "layered"):
         raise ValueError("Layered KV uses its own layered transfer backend")
     if cfg.disaggregation_decode_allocation_policy != "early":
@@ -149,6 +153,14 @@ def configure_layered_kv(server_args):
     ):
         raise ValueError(
             "Layered KV does not support sliding-window or multimodal models"
+        )
+    if cfg.disaggregation_mode == "prefill" and cfg.load_balance_method == "auto":
+        # Run before handle_load_balance_method: its ordinary PD default uses
+        # bootstrap_room modulo DP size, which conflicts with an independently
+        # selected routed_dp_rank from the DP-aware router. Round-robin honors
+        # external rank routing and makes the sender register its actual rank.
+        declare_resolution(
+            server_args, "configure_layered_kv", load_balance_method="round_robin"
         )
     declare_resolution(
         server_args,
