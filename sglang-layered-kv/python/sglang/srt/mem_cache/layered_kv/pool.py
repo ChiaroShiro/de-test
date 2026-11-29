@@ -217,7 +217,9 @@ class LayeredKVPool(MHATokenToKVPool):
         self._write_indices = None
         self._prefetch(layer_id + 1)
 
-    def end_layer(self, layer_id: int):
+    def _finish_layer(self, layer_id: int):
+        # KVCache.end_layer is integer layer-range metadata. Keep the staging
+        # lifecycle hook distinct so the inherited attribute cannot shadow it.
         from sglang.srt.mem_cache.layered_kv import native
 
         if self._active_layer != layer_id:
@@ -245,7 +247,7 @@ class LayeredKVPool(MHATokenToKVPool):
         try:
             self.begin_layer(layer, forward_batch)
             yield
-            self.end_layer(layer.layer_id)
+            self._finish_layer(layer.layer_id)
         except BaseException:
             self._failed = True
             raise
