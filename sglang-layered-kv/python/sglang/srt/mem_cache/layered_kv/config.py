@@ -1,0 +1,102 @@
+"""Configuration and wire format for the single-host layered KV experiment."""
+
+from __future__ import annotations
+
+import dataclasses
+import json
+import math
+import os
+import socket
+import struct
+from pathlib import Path
+
+
+@dataclasses.dataclass(frozen=True)
+class LayeredKVConfig:
+    socket_path: str
+    prefill_tokens: int
+    decode_tokens: int
+    page_size: int = 1
+    devices: tuple[int, ...] = (0, 1, 2, 3)
+    layer_owners: tuple[int, ...] | None = None
+    reserve_bytes: int = 2 * 1024**3
+    connect_timeout: float = 600.0
+
+    def capacity(self, role: str) -> int:
+        if role not in ("prefill", "decode"):
+            raise ValueError(f"Invalid layered KV role: {role}")
+        return self.prefill_tokens if role == "prefill" else self.decode_tokens
+
+    def owners(self, layers: int) -> tuple[int, ...]:
+        owners = self.layer_owners or tuple(i % 4 for i in range(layers))
+        if len(owners) != layers:
+            raise ValueError("layer_owners must contain exactly one owner per layer")
+        return owners
+
+    def wire(self) -> dict:
+        # JSON normalizes tuple/list representation for cross-process comparison.
+        return json.loads(json.dumps(dataclasses.asdict(self)))
+
+
+def load_config(path: str) -> LayeredKVConfig:
+    if not path:
+        raise ValueError("--enable-layered-kv requires --layered-kv-config")
+    data = json.loads(Path(path).read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError("Layered KV configuration must be a JSON object")
+    for key in ("devices", "layer_owners"):
+        if key in data and data[key] is not None:
+            data[key] = tuple(data[key])
+    cfg = LayeredKVConfig(**data)
+    if not os.path.isabs(cfg.socket_path) or len(os.fsencode(cfg.socket_path)) > 100:
+        raise ValueError("socket_path must be an absolute Unix socket path <=100 bytes")
+    if len(cfg.devices) != 4 or len(set(cfg.devices)) != 4:
+        raise ValueError("Exactly four distinct CUDA device ordinals are required")
+    if any(type(d) is not int or d < 0 for d in cfg.devices):
+        raise ValueError("devices must be nonnegative integer CUDA ordinals")
+    for key in ("prefill_tokens", "decode_tokens", "page_size"):
+        value = getattr(cfg, key)
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"{key} must be a positive integer")
+    if cfg.prefill_tokens % cfg.page_size or cfg.decode_tokens % cfg.page_size:
+        raise ValueError("Both role capacities must be page-aligned")
+    if type(cfg.reserve_bytes) is not int or cfg.reserve_bytes < 0:
+        raise ValueError("reserve_bytes must be a nonnegative integer")
+    if not math.isfinite(cfg.connect_timeout) or cfg.connect_timeout <= 0:
+        raise ValueError("connect_timeout must be finite and positive")
+    if cfg.layer_owners is not None and (
+        not cfg.layer_owners
+        or any(type(d) is not int or d not in range(4) for d in cfg.layer_owners)
+    ):
+        raise ValueError("layer_owners must contain indices 0..3 into devices")
+    return cfg
+
+
+_MAX_FRAME = 16 * 1024**2
+
+
+def send_message(conn: socket.socket, message: dict) -> None:
+    payload = json.dumps(message, separators=(",", ":"), allow_nan=False).encode()
+    if len(payload) > _MAX_FRAME:
+        raise ValueError("Layered KV control message is too large")
+    conn.sendall(struct.pack("!I", len(payload)) + payload)
+
+
+def _read_exact(conn: socket.socket, size: int) -> bytes:
+    parts = bytearray()
+    while len(parts) < size:
+        data = conn.recv(size - len(parts))
+        if not data:
+            raise ConnectionError("Layered KV memory service disconnected")
+        parts.extend(data)
+    return bytes(parts)
+
+
+def receive_message(conn: socket.socket) -> dict:
+    size = struct.unpack("!I", _read_exact(conn, 4))[0]
+    if size > _MAX_FRAME:
+        raise ValueError("Layered KV control message exceeds size limit")
+    result = json.loads(_read_exact(conn, size))
+    if not isinstance(result, dict):
+        raise ValueError("Layered KV control message must be an object")
+    return result

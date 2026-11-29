@@ -1,0 +1,166 @@
+"""Fail closed for execution paths that bypass the layer staging lifetime."""
+
+from __future__ import annotations
+
+import logging
+import os
+
+
+def configure_layered_kv(server_args):
+    from sglang.srt.arg_groups.overrides import (
+        declare_resolution,
+        model_config_of,
+        resolving_view,
+    )
+    from sglang.srt.environ import envs
+
+    from .config import load_config
+
+    cfg = resolving_view(server_args)
+    if not cfg.enable_layered_kv:
+        if cfg.disaggregation_transfer_backend == "layered":
+            raise ValueError(
+                "--disaggregation-transfer-backend layered requires --enable-layered-kv"
+            )
+        return
+    if os.name != "posix" or cfg.device not in (None, "cuda"):
+        raise ValueError("Layered KV requires single-host Linux/CUDA")
+    if cfg.disaggregation_mode not in ("prefill", "decode"):
+        raise ValueError("Layered KV requires --disaggregation-mode prefill or decode")
+    if (
+        cfg.tp_size != 1
+        or cfg.dp_size != 2
+        or any(
+            getattr(cfg, key) != 1
+            for key in (
+                "pp_size",
+                "attn_dp_size",
+                "attn_cp_size",
+                "dcp_size",
+                "nnodes",
+            )
+        )
+    ):
+        raise ValueError("Layered KV requires one host, DP=2 per role, TP/PP/CP=1")
+    config = load_config(cfg.layered_kv_config)
+    if cfg.page_size is not None and cfg.page_size != config.page_size:
+        raise ValueError("--page-size must match layered-kv-config")
+    if cfg.kv_cache_dtype not in ("auto", "bf16", "bfloat16"):
+        raise ValueError("Layered KV supports FP16/BF16 KV only")
+    if cfg.disaggregation_transfer_backend not in ("mooncake", "layered"):
+        raise ValueError("Layered KV uses its own layered transfer backend")
+    if cfg.disaggregation_decode_allocation_policy != "early":
+        raise ValueError("Layered KV requires early decode allocation")
+    if cfg.disaggregation_decode_retraction_backup not in (None, "none"):
+        raise ValueError("Layered KV does not support CPU/host KV retraction backup")
+    incompatible = (
+        "enable_dp_attention",
+        "enable_prefill_cp",
+        "enable_kv_cache_sharding",
+        "enable_hierarchical_cache",
+        "enable_hisparse",
+        "enable_unified_memory",
+        "enable_page_major_kv_layout",
+        "enable_memory_saver",
+        "enable_torch_compile",
+        "enable_two_batch_overlap",
+        "enable_single_batch_overlap",
+        "enable_pdmux",
+        "enable_pd_role_switch",
+        "disaggregation_decode_enable_offload_kvcache",
+        "disaggregation_decode_enable_radix_cache",
+        "disaggregation_enable_kv_checksum",
+        "enable_lora",
+        "encoder_only",
+        "language_only",
+        "prefill_only_disable_kv_cache",
+        "enable_nvidia_megakernel",
+        "enable_amd_monokernel",
+        "enable_deterministic_inference",
+    )
+    enabled = [name for name in incompatible if getattr(cfg, name, False)]
+    if cfg.speculative_algorithm is not None:
+        enabled.append("speculative_algorithm")
+    if cfg.rl_on_policy_target is not None:
+        enabled.append("rl_on_policy_target")
+    if cfg.cpu_offload_gb or cfg.offload_group_size > 0:
+        enabled.append("weight offloading")
+    if cfg.decoupled_spec_role != "null":
+        enabled.append("decoupled speculation")
+    if cfg.disaggregation_decode_host_receive_threshold != 1:
+        enabled.append("host receive")
+    if enabled:
+        raise ValueError("Layered KV is incompatible with: " + ", ".join(enabled))
+    for name in (
+        "SGLANG_ENABLE_POST_CAPTURE_KV_SIZING",
+        "SGLANG_USE_HND_KVCACHE",
+        "SGLANG_DISAGG_STAGING_BUFFER",
+        "SGLANG_RUST_SERVER",
+        "SGLANG_MOONCAKE_CUSTOM_MEM_POOL",
+        "SGLANG_ONE_VISIBLE_DEVICE_PER_PROCESS",
+        "SGLANG_ENABLE_TORCH_COMPILE",
+    ):
+        if getattr(envs, name).get():
+            raise ValueError(f"Layered KV is incompatible with {name}")
+    if not envs.SGLANG_DISAGGREGATION_DEFERRED_DECODE_KV_RELEASE.get():
+        raise ValueError(
+            "Layered KV requires SGLANG_DISAGGREGATION_DEFERRED_DECODE_KV_RELEASE=1"
+        )
+    for name in (
+        "attention_backend",
+        "prefill_attention_backend",
+        "decode_attention_backend",
+    ):
+        if getattr(cfg, name) not in (None, "flashinfer"):
+            raise ValueError("Layered KV currently requires FlashInfer attention")
+    # An explicit JSON graph configuration overrides the convenience disable
+    # flags upstream. Reject it rather than accidentally capture staging state.
+    if cfg.cuda_graph_config is not None or cfg.debug_cuda_graph:
+        raise ValueError(
+            "Layered KV requires eager execution without CUDA graph configuration"
+        )
+    for name in ("cuda_graph_backend_prefill", "cuda_graph_backend_decode"):
+        if getattr(cfg, name) not in (None, "disabled"):
+            raise ValueError("Layered KV cannot capture CUDA graphs")
+    model = model_config_of(server_args)
+    arch = model.hf_config.architectures or []
+    if len(arch) != 1 or arch[0] not in (
+        "LlamaForCausalLM",
+        "Qwen2ForCausalLM",
+        "Qwen3ForCausalLM",
+    ):
+        raise ValueError(
+            "Layered KV currently supports dense Llama, Qwen2 and Qwen3 full-attention models"
+        )
+    # Qwen2 commonly retains a non-null window size with its explicit
+    # use_sliding_window switch disabled. Check whether attention uses it.
+    uses_sliding_window = bool(getattr(model.hf_config, "sliding_window", None))
+    if hasattr(model.hf_config, "use_sliding_window"):
+        uses_sliding_window &= bool(model.hf_config.use_sliding_window)
+    if (
+        uses_sliding_window
+        or model.is_hybrid_swa
+        or getattr(model, "is_multimodal", False)
+    ):
+        raise ValueError(
+            "Layered KV does not support sliding-window or multimodal models"
+        )
+    declare_resolution(
+        server_args,
+        "configure_layered_kv",
+        disaggregation_transfer_backend="layered",
+        attention_backend="flashinfer",
+        prefill_attention_backend="flashinfer",
+        decode_attention_backend="flashinfer",
+        page_size=config.page_size,
+        disable_prefill_cuda_graph=True,
+        disable_decode_cuda_graph=True,
+        disable_overlap_schedule=True,
+        disable_radix_cache=True,
+        disaggregation_decode_retraction_backup="none",
+    )
+    logging.getLogger(__name__).warning(
+        "Experimental layered KV enabled: fixed P/D token quotas across four layer owners; "
+        "FlashInfer eager execution, two staging layers, no prefix cache or scheduler overlap. "
+        "Start the memory service and both DP2/TP1 servers concurrently."
+    )

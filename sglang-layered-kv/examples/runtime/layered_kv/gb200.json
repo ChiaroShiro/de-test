@@ -1,0 +1,9 @@
+{
+  "socket_path": "/tmp/sglang-layered-kv.sock",
+  "devices": [0, 1, 2, 3],
+  "prefill_tokens": 16384,
+  "decode_tokens": 16384,
+  "page_size": 1,
+  "reserve_bytes": 2147483648,
+  "connect_timeout": 1800.0
+}
