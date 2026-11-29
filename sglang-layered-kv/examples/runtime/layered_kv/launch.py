@@ -38,9 +38,12 @@ def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
             str(config_path),
         ],
     }
-    for role, base, port, nccl_port in (
-        ("prefill", 0, args.prefill_port, args.prefill_nccl_port),
-        ("decode", 2, args.decode_port, args.decode_nccl_port),
+    # Ordinary DP replicas have separate distributed process groups. Leave
+    # --nccl-port unset so PortArgs.init_new allocates a port for each replica;
+    # a fixed per-role port would be reused by both DP0 and DP1.
+    for role, base, port in (
+        ("prefill", 0, args.prefill_port),
+        ("decode", 2, args.decode_port),
     ):
         commands[role] = [
             python,
@@ -58,8 +61,6 @@ def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
             "2",
             "--base-gpu-id",
             str(base),
-            "--nccl-port",
-            str(nccl_port),
             "--dtype",
             "bfloat16",
             "--kv-cache-dtype",
@@ -216,8 +217,6 @@ def main() -> int:
     parser.add_argument("--prefill-port", type=int, default=30001)
     parser.add_argument("--decode-port", type=int, default=30002)
     parser.add_argument("--bootstrap-port", type=int, default=8998)
-    parser.add_argument("--prefill-nccl-port", type=int, default=29501)
-    parser.add_argument("--decode-nccl-port", type=int, default=29502)
     parser.add_argument("--context-length", type=int, default=4096)
     parser.add_argument("--max-running-requests", type=int, default=16)
     parser.add_argument("--chunked-prefill-size", type=int, default=2048)
@@ -236,12 +235,10 @@ def main() -> int:
         args.prefill_port,
         args.decode_port,
         args.bootstrap_port,
-        args.prefill_nccl_port,
-        args.decode_nccl_port,
     ]
     if len(set(ports)) != len(ports) or any(not 1 <= port <= 65535 for port in ports):
         parser.error(
-            "All HTTP, bootstrap and NCCL ports must be distinct and in 1..65535"
+            "All HTTP and bootstrap ports must be distinct and in 1..65535"
         )
     for name in ("context_length", "max_running_requests", "chunked_prefill_size"):
         if getattr(args, name) <= 0:

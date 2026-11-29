@@ -42,6 +42,11 @@ def configure_layered_kv(server_args):
         )
     ):
         raise ValueError("Layered KV requires one host, DP=2 per role, TP/PP/CP=1")
+    if cfg.nccl_port is not None or cfg.dist_init_addr is not None:
+        raise ValueError(
+            "Layered KV uses independent DP process groups: omit --nccl-port "
+            "and --dist-init-addr so each replica gets its own rendezvous port"
+        )
     config = load_config(cfg.layered_kv_config)
     if cfg.page_size is not None and cfg.page_size != config.page_size:
         raise ValueError("--page-size must match layered-kv-config")
