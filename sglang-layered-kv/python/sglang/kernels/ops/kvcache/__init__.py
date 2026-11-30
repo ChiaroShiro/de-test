@@ -11,10 +11,21 @@ from typing import TYPE_CHECKING, Optional
 
 from sglang.kernels.registry import register_kernel
 from sglang.kernels.selector import get_kernel
-from sglang.kernels.spec import KernelBackend, KernelSpec
+from sglang.kernels.spec import CapabilityRequirement, KernelBackend, KernelSpec
 
 if TYPE_CHECKING:
     import torch
+
+register_kernel(
+    KernelSpec(
+        op="kvcache.prefetch_owner_pages",
+        backend=KernelBackend.JIT,
+        target="sglang.kernels.ops.kvcache.owner_page_prefetch:prefetch_owner_pages",
+        capabilities=frozenset(
+            {CapabilityRequirement.cuda(min_sm=(10, 0), max_sm=(10, 0))}
+        ),
+    )
+)
 
 register_kernel(
     KernelSpec(

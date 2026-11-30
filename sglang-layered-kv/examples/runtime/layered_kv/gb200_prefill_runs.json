@@ -1,0 +1,710 @@
+{
+  "torch": "2.14.1+cu130",
+  "flashinfer": "0.7.2",
+  "compute_gpu": 2,
+  "physical_kv_gpu": 0,
+  "queries": 2048,
+  "prefix_tokens": 6144,
+  "kv_heads": 8,
+  "query_heads": 32,
+  "head_dim": 128,
+  "dtype": "torch.bfloat16",
+  "rotating_slices": 8,
+  "effective_kv_bytes_per_layer": 25165824,
+  "cases": [
+    {
+      "physical_runs": 1,
+      "tokens_per_run": 6144,
+      "variants": {
+        "paged_fa2": {
+          "accuracy": {
+            "max_abs": 0.0005104243755340576,
+            "relative_rms": 0.0022787894122302532,
+            "max_lse_error": 0.00020694732666015625
+          },
+          "hot": {
+            "median_us": 2197.0319747924805,
+            "samples_us": [
+              2197.0160007476807,
+              2197.8280544281006,
+              2195.6679821014404,
+              2197.9238986968994,
+              2198.6799240112305,
+              2197.0319747924805,
+              2195.5959796905518
+            ]
+          },
+          "rotating": {
+            "median_us": 2261.7440223693848,
+            "samples_us": [
+              2261.7440223693848,
+              2261.8680000305176,
+              2261.5320682525635,
+              2261.320114135742,
+              2261.7599964141846,
+              2261.1279487609863,
+              2262.2640132904053
+            ]
+          },
+          "cupti": {
+            "kernel_launches": {
+              "void at::native::vectorized_elementwise_kernel<8, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>, false>(int, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>)": 1,
+              "void flashinfer::BatchPrefillWithPagedKVCacheKernel<true, flashinfer::KernelTraits<(flashinfer::MaskMode)0, 128u, 2u, 4u, 8u, 8u, 4u, 1u, (flashinfer::PosEncodingMode)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, int, flashinfer::DefaultAttention<false, false, false, false>, true>, PagedParams>(PagedParams)": 1
+            },
+            "gpu": 2,
+            "source_trace_filename": "gpu2-paged_fa2-1runs.json",
+            "source_trace_sha256": "1a6247bca1898b94995c9475062c8b5e22b3ac210664148d2199defff709c1da"
+          }
+        },
+        "ragged_cutlass_runs": {
+          "accuracy": {
+            "max_abs": 0.0005104243755340576,
+            "relative_rms": 0.0022807957138866186,
+            "max_lse_error": 3.814697265625e-06
+          },
+          "hot": {
+            "median_us": 1086.0079526901245,
+            "samples_us": [
+              1088.2960557937622,
+              1085.2479934692383,
+              1086.0079526901245,
+              1086.135983467102,
+              1085.0399732589722,
+              1085.8360528945923,
+              1086.2239599227905
+            ]
+          },
+          "rotating": {
+            "median_us": 1106.5280437469482,
+            "samples_us": [
+              1105.672001838684,
+              1106.5280437469482,
+              1104.9360036849976,
+              1105.3160429000854,
+              1106.5599918365479,
+              1106.6880226135254,
+              1106.6080331802368
+            ]
+          },
+          "cupti": {
+            "kernel_launches": {
+              "void cutlass::device_kernel<cutlass::fmha::kernel::Sm100FmhaFwdKernelTmaWarpspecialized<cute::tuple<cutlass::fmha::collective::VariableLength, cutlass::fmha::collective::VariableLength, int, cute::tuple<cute::tuple<int, int>, int> >, cutlass::fmha::collective::Sm100FmhaFwdMainloopTmaWarpspecialized<cutlass::bfloat16_t, float, float, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<int, cute::C<1>, cute::tuple<int, int> >, cute::tuple<int, cute::C<1>, cute::tuple<cute::C<0>, int> >, cute::tuple<cute::C<1>, int, cute::tuple<cute::C<0>, int> >, cutlass::fmha::collective::ResidualMask, cute::tuple<cute::C<2>, cute::C<1>, cute::C<1> > >, cutlass::fmha::collective::Sm100FmhaFwdEpilogueTmaWarpspecialized<cutlass::bfloat16_t, float, cute::tuple<cute::C<128>, cute::C<128>, cute::C<128> > >, cutlass::fmha::kernel::HostPrecomputedTileScheduler, cutlass::fmha::kernel::Sm100FmhaCtxKernelWarpspecializedSchedule> >(cutlass::fmha::kernel::Sm100FmhaFwdKernelTmaWarpspecialized<cute::tuple<cutlass::fmha::collective::VariableLength, cutlass::fmha::collective::VariableLength, int, cute::tuple<cute::tuple<int, int>, int> >, cutlass::fmha::collective::Sm100FmhaFwdMainloopTmaWarpspecialized<cutlass::bfloat16_t, float, float, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<int, cute::C<1>, cute::tuple<int, int> >, cute::tuple<int, cute::C<1>, cute::tuple<cute::C<0>, int> >, cute::tuple<cute::C<1>, int, cute::tuple<cute::C<0>, int> >, cutlass::fmha::collective::ResidualMask, cute::tuple<cute::C<2>, cute::C<1>, cute::C<1> > >, cutlass::fmha::collective::Sm100FmhaFwdEpilogueTmaWarpspecialized<cutlass::bfloat16_t, float, cute::tuple<cute::C<128>, cute::C<128>, cute::C<128> > >, cutlass::fmha::kernel::HostPrecomputedTileScheduler, cutlass::fmha::kernel::Sm100FmhaCtxKernelWarpspecializedSchedule>::Params)": 1
+            },
+            "gpu": 2,
+            "source_trace_filename": "gpu2-ragged_cutlass_runs-1runs.json",
+            "source_trace_sha256": "2df5c479a0a867a39a80877ad5842fa322d2e6f4db69404adb3c71c143552815"
+          }
+        }
+      }
+    },
+    {
+      "physical_runs": 4,
+      "tokens_per_run": 1536,
+      "variants": {
+        "paged_fa2": {
+          "accuracy": {
+            "max_abs": 0.0004430413246154785,
+            "relative_rms": 0.002279949141666293,
+            "max_lse_error": 0.00020694732666015625
+          },
+          "hot": {
+            "median_us": 2207.2041034698486,
+            "samples_us": [
+              2209.779977798462,
+              2211.639881134033,
+              2206.6280841827393,
+              2205.9121131896973,
+              2209.656000137329,
+              2207.2041034698486,
+              2206.928014755249
+            ]
+          },
+          "rotating": {
+            "median_us": 2266.4999961853027,
+            "samples_us": [
+              2265.660047531128,
+              2265.980005264282,
+              2265.2759552001953,
+              2266.7438983917236,
+              2268.7199115753174,
+              2266.4999961853027,
+              2266.6800022125244
+            ]
+          },
+          "cupti": {
+            "kernel_launches": {
+              "void at::native::vectorized_elementwise_kernel<8, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>, false>(int, at::native::FillFunctor<c10::BFloat16>, std::array<char*, 1ul>)": 1,
+              "void flashinfer::BatchPrefillWithPagedKVCacheKernel<true, flashinfer::KernelTraits<(flashinfer::MaskMode)0, 128u, 2u, 4u, 8u, 8u, 4u, 1u, (flashinfer::PosEncodingMode)0, __nv_bfloat16, __nv_bfloat16, __nv_bfloat16, float, int, flashinfer::DefaultAttention<false, false, false, false>, true>, PagedParams>(PagedParams)": 1
+            },
+            "gpu": 2,
+            "source_trace_filename": "gpu2-paged_fa2-4runs.json",
+            "source_trace_sha256": "e8f6e08a151c5e1b4d2d16c2e91c391060590ccee3dc72a3850b9902ddfcb62b"
+          }
+        },
+        "ragged_cutlass_runs": {
+          "accuracy": {
+            "max_abs": 0.0007412731647491455,
+            "relative_rms": 0.0033503721933811903,
+            "max_lse_error": 2.86102294921875e-06
+          },
+          "hot": {
+            "median_us": 1146.7479467391968,
+            "samples_us": [
+              1149.00803565979,
+              1146.8559503555298,
+              1146.7479467391968,
+              1145.8359956741333,
+              1147.4519968032837,
+              1146.008014678955,
+              1146.3680267333984
+            ]
+          },
+          "rotating": {
+            "median_us": 1171.94402217865,
+            "samples_us": [
+              1171.94402217865,
+              1173.9799976348877,
+              1171.7040538787842,
+              1173.516035079956,
+              1171.3320016860962,
+              1170.2879667282104,
+              1172.2919940948486
+            ]
+          },
+          "cupti": {
+            "kernel_launches": {
+              "void cutlass::device_kernel<cutlass::fmha::kernel::Sm100FmhaFwdKernelTmaWarpspecialized<cute::tuple<cutlass::fmha::collective::VariableLength, cutlass::fmha::collective::VariableLength, int, cute::tuple<cute::tuple<int, int>, int> >, cutlass::fmha::collective::Sm100FmhaFwdMainloopTmaWarpspecialized<cutlass::bfloat16_t, float, float, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<int, cute::C<1>, cute::tuple<int, int> >, cute::tuple<int, cute::C<1>, cute::tuple<cute::C<0>, int> >, cute::tuple<cute::C<1>, int, cute::tuple<cute::C<0>, int> >, cutlass::fmha::collective::ResidualMask, cute::tuple<cute::C<2>, cute::C<1>, cute::C<1> > >, cutlass::fmha::collective::Sm100FmhaFwdEpilogueTmaWarpspecialized<cutlass::bfloat16_t, float, cute::tuple<cute::C<128>, cute::C<128>, cute::C<128> > >, cutlass::fmha::kernel::HostPrecomputedTileScheduler, cutlass::fmha::kernel::Sm100FmhaCtxKernelWarpspecializedSchedule> >(cutlass::fmha::kernel::Sm100FmhaFwdKernelTmaWarpspecialized<cute::tuple<cutlass::fmha::collective::VariableLength, cutlass::fmha::collective::VariableLength, int, cute::tuple<cute::tuple<int, int>, int> >, cutlass::fmha::collective::Sm100FmhaFwdMainloopTmaWarpspecialized<cutlass::bfloat16_t, float, float, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<cute::C<256>, cute::C<128>, cute::C<128> >, cute::tuple<int, cute::C<1>, cute::tuple<int, int> >, cute::tuple<int, cute::C<1>, cute::tuple<cute::C<0>, int> >, cute::tuple<cute::C<1>, int, cute::tuple<cute::C<0>, int> >, cutlass::fmha::collective::ResidualMask, cute::tuple<cute::C<2>, cute::C<1>, cute::C<1> > >, cutlass::fmha::collective::Sm100FmhaFwdEpilogueTmaWarpspecialized<cutlass::bfloat16_t, float, cute::tuple<cute::C<128>, cute::C<128>, cute::C<128> > >, cutlass::fmha::kernel::HostPrecomputedTileScheduler, cutlass::fmha::kernel::Sm100FmhaCtxKernelWarpspecializedSchedule>::Params)": 4,
+              "void flashinfer::MergeStateKernel<8u, __nv_bfloat16, __nv_bfloat16>(__nv_bfloat16*, float*, __nv_bfloat16*, float*, __nv_bfloat16*, float*, unsigned int, unsigned int)": 3
+            },
+            "gpu": 2,
+            "source_trace_filename": "gpu2-ragged_cutlass_runs-4runs.json",
+            "source_trace_sha256": "d7b7d8f1c37379bb259755c6982cebfb4ca8e1ffe2bd4286f3ebcc6bd1d77555"
+          }
+        }
+      }
+    }
+  ],
+  "source_json_sha256": "ee4c592dae124cbe5b3afa410272f2106a5d54aea6b30cd1a5ed000b5f0b9ed0",
+  "serving_chunk_2048": {
+    "model": "Qwen/Qwen3-4B BF16",
+    "physical_owners": [
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3,
+      0,
+      1,
+      2,
+      3
+    ],
+    "prefill_handoff": "direct",
+    "prefill_graph": "breakable",
+    "decode": "fused FULL with scheduler overlap",
+    "page_size": 1,
+    "chunk_tokens": 2048,
+    "prompt_tokens": 8192,
+    "output_tokens": 32,
+    "seed": 123,
+    "warmup_seed": 124,
+    "modes": {
+      "paged": {
+        "summary_sha256": "e40981ac3ed0d7ed17b5e28652d1efceb208611f7328c3542852da286c852d30",
+        "cases": {
+          "1": {
+            "completed": 6,
+            "per_request_ttft_ms": [
+              271.7933049425483,
+              271.14206878468394,
+              267.99478800967336,
+              268.55095010250807,
+              271.4273827150464,
+              273.15129712224007
+            ],
+            "ttft": {
+              "count": 6,
+              "mean_ms": 270.6766319461167,
+              "p50_ms": 271.2847257498652,
+              "p90_ms": 272.47230103239417
+            },
+            "tpot": {
+              "count": 6,
+              "mean_ms": 2.4016297507470337,
+              "p50_ms": 2.3924787453706227,
+              "p90_ms": 2.4508403448928746
+            },
+            "wave_ttft_mean_ms": [
+              271.7933049425483,
+              271.14206878468394,
+              267.99478800967336,
+              268.55095010250807,
+              271.4273827150464,
+              273.15129712224007
+            ],
+            "wave_output_tokens_per_s": [
+              92.35784418662274,
+              92.73780987935125,
+              92.65772373045517,
+              93.2778995639916,
+              92.99192211777367,
+              92.22794446396743
+            ],
+            "stream_chunks": {
+              "1": 192
+            },
+            "raw_request_sha256": "afbbb4e7643cbbad31c8b868a0a929298aae2f2320199c149f05ba4545c91512"
+          },
+          "4": {
+            "completed": 12,
+            "per_request_ttft_ms": [
+              285.97539896145463,
+              284.8921287804842,
+              626.8484438769519,
+              622.3754277452826,
+              243.1723470799625,
+              243.0680589750409,
+              571.6238529421389,
+              571.1306328885257,
+              236.40338191762567,
+              238.49593801423907,
+              534.5479035750031,
+              534.2148463241756
+            ],
+            "ttft": {
+              "count": 12,
+              "mean_ms": 416.0623634234071,
+              "p50_ms": 410.0951226428151,
+              "p90_ms": 617.3002702649683
+            },
+            "tpot": {
+              "count": 12,
+              "mean_ms": 3.4498430886155655,
+              "p50_ms": 3.4686436185673357,
+              "p90_ms": 4.431505905344121
+            },
+            "wave_ttft_mean_ms": [
+              455.02284984104335,
+              407.248722971417,
+              385.91551745776087
+            ],
+            "wave_output_tokens_per_s": [
+              181.9257737826423,
+              197.18225809597632,
+              208.61742687075122
+            ],
+            "stream_chunks": {
+              "1": 384
+            },
+            "raw_request_sha256": "393475ee76ac42ef2412b24fc3b01960f69d9f43a37eb914b1191cff342f0aa2"
+          }
+        },
+        "trace": {
+          "0": {
+            "source_sha256": "56140358f6acdd3c8213477d46c42fe026d693e27ffc0f8ac5a864ef632e9df8",
+            "source": "p8192-prefill-1795984460.5537944-TP-0-DP-0.trace.json.gz",
+            "kernels": {
+              "current_causal_cutlass": {
+                "events": 144,
+                "kernel_ms": 10.278504000000002,
+                "final_chunk_kernel_ms": 2.597135,
+                "devices": [
+                  0
+                ]
+              },
+              "paged_prefix": {
+                "events": 108,
+                "kernel_ms": 194.103902,
+                "final_chunk_kernel_ms": 104.222308,
+                "devices": [
+                  0
+                ]
+              }
+            }
+          },
+          "1": {
+            "source_sha256": "b3c734be88d5f9fa925f7a62761eea04458fcdcdb66b11baa9613645d7f50fa2",
+            "source": "p8192-prefill-1795984460.5537944-TP-0-DP-1.trace.json.gz",
+            "kernels": {
+              "current_causal_cutlass": {
+                "events": 144,
+                "kernel_ms": 10.217107,
+                "final_chunk_kernel_ms": 2.5754720000000004,
+                "devices": [
+                  1
+                ]
+              },
+              "paged_prefix": {
+                "events": 108,
+                "kernel_ms": 195.40549900000002,
+                "final_chunk_kernel_ms": 104.214388,
+                "devices": [
+                  1
+                ]
+              }
+            }
+          }
+        },
+        "paired_generation_sha256": "6617c49117c865952b5299c9c94ed7971a23a003d47c646f7e2f5096ee5fa0c2",
+        "last_reported_route_counts": {}
+      },
+      "cutlass_runs": {
+        "summary_sha256": "cf8f3d1ab39b9182e5997ff5bae5251fc4e76877dbb8b2c1c44c9bdabe10975d",
+        "cases": {
+          "1": {
+            "completed": 6,
+            "per_request_ttft_ms": [
+              208.9064442552626,
+              206.8818579427898,
+              203.6326238885522,
+              204.80533363297582,
+              199.94658790528774,
+              199.00466175749898
+            ],
+            "ttft": {
+              "count": 6,
+              "mean_ms": 203.8629182303945,
+              "p50_ms": 204.218978760764,
+              "p90_ms": 207.8941510990262
+            },
+            "tpot": {
+              "count": 6,
+              "mean_ms": 2.46905767789451,
+              "p50_ms": 2.4533743158944192,
+              "p90_ms": 2.560972333735516
+            },
+            "wave_ttft_mean_ms": [
+              208.9064442552626,
+              206.8818579427898,
+              203.6326238885522,
+              204.80533363297582,
+              199.94658790528774,
+              199.00466175749898
+            ],
+            "wave_output_tokens_per_s": [
+              112.70490757116923,
+              113.80031853203413,
+              113.96065206891127,
+              114.7310116559448,
+              114.70948070610987,
+              114.76871070484074
+            ],
+            "stream_chunks": {
+              "1": 192
+            },
+            "raw_request_sha256": "c08eab571f1c94fe7d2093692540ff25a235b5ccece0550dfb295c3b492898a6"
+          },
+          "4": {
+            "completed": 12,
+            "per_request_ttft_ms": [
+              166.35171696543694,
+              353.29093923792243,
+              398.265743162483,
+              205.8923477306962,
+              162.8384180366993,
+              163.72075956314802,
+              366.7674586176872,
+              366.434786003083,
+              196.42215315252542,
+              196.08090305700898,
+              433.6891029961407,
+              433.20260336622596
+            ],
+            "ttft": {
+              "count": 12,
+              "mean_ms": 286.9130776574214,
+              "p50_ms": 279.5916434843093,
+              "p90_ms": 429.70891734585166
+            },
+            "tpot": {
+              "count": 12,
+              "mean_ms": 3.40337585657835,
+              "p50_ms": 3.4672719456495775,
+              "p90_ms": 4.349323081213139
+            },
+            "wave_ttft_mean_ms": [
+              280.95018677413464,
+              264.9403555551544,
+              314.84869064297527
+            ],
+            "wave_output_tokens_per_s": [
+              268.9385949378491,
+              287.34789047492865,
+              251.06160849896122
+            ],
+            "stream_chunks": {
+              "1": 384
+            },
+            "raw_request_sha256": "ee9a582e59b6026ae6158dc1d6a3922abb7beeb2d907abd5fb79e85c60f0bd1c"
+          }
+        },
+        "trace": {
+          "0": {
+            "source_sha256": "3b1c3a28a035b681bcda3a0145d78216abad53732c64be4623fc5a313d193c9a",
+            "source": "p8192-prefill-1795984523.906694-TP-0-DP-0.trace.json.gz",
+            "kernels": {
+              "current_causal_cutlass": {
+                "events": 144,
+                "kernel_ms": 10.259060999999999,
+                "final_chunk_kernel_ms": 2.5815259999999998,
+                "devices": [
+                  0
+                ]
+              },
+              "paged_prefix": {
+                "events": 27,
+                "kernel_ms": 11.250620999999999,
+                "final_chunk_kernel_ms": 5.575724,
+                "devices": [
+                  0
+                ]
+              },
+              "prefix_cutlass": {
+                "events": 81,
+                "kernel_ms": 63.068222999999996,
+                "final_chunk_kernel_ms": 30.98438,
+                "devices": [
+                  0
+                ]
+              }
+            }
+          },
+          "1": {
+            "source_sha256": "92e29654cb79c89dc9f8fca0a2daa1beecc56534fab311b76e553ea870f1b156",
+            "source": "p8192-prefill-1795984523.906694-TP-0-DP-1.trace.json.gz",
+            "kernels": {
+              "current_causal_cutlass": {
+                "events": 144,
+                "kernel_ms": 10.242723,
+                "final_chunk_kernel_ms": 2.5754479999999997,
+                "devices": [
+                  1
+                ]
+              },
+              "prefix_cutlass": {
+                "events": 81,
+                "kernel_ms": 63.271879,
+                "final_chunk_kernel_ms": 31.173492000000003,
+                "devices": [
+                  1
+                ]
+              },
+              "paged_prefix": {
+                "events": 27,
+                "kernel_ms": 11.262079,
+                "final_chunk_kernel_ms": 5.578898000000001,
+                "devices": [
+                  1
+                ]
+              }
+            }
+          }
+        },
+        "paired_generation_sha256": "fcf335e080a1f052bd519b66648a3d6092cb81feb104823f4495c7479bcb3c19",
+        "last_reported_route_counts": {
+          "0": {
+            "selected_prefix_batches": 30,
+            "observed_prefix_batches": 32
+          },
+          "1": {
+            "selected_prefix_batches": 32,
+            "observed_prefix_batches": 32
+          }
+        }
+      }
+    },
+    "fixed_p0_d0_paired": [
+      {
+        "request": 0,
+        "input_tokens": 128,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.0,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.0
+      },
+      {
+        "request": 1,
+        "input_tokens": 128,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.0,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.0
+      },
+      {
+        "request": 2,
+        "input_tokens": 512,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.0,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.0
+      },
+      {
+        "request": 3,
+        "input_tokens": 512,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.0,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.0
+      },
+      {
+        "request": 4,
+        "input_tokens": 2049,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.0,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.0
+      },
+      {
+        "request": 5,
+        "input_tokens": 2049,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.0,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.0
+      },
+      {
+        "request": 6,
+        "input_tokens": 8192,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.05471694469451904,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.015100717544555664
+      },
+      {
+        "request": 7,
+        "input_tokens": 8192,
+        "exact_ids": 24,
+        "max_abs_logprob_delta": 0.056951045989990234,
+        "prefill_first_id_matches": true,
+        "prefill_logprob_delta": 0.01846909523010254
+      }
+    ],
+    "timing_requests_with_matching_full_token_sequence": {
+      "1": {
+        "matching": 5,
+        "total": 6
+      },
+      "4": {
+        "matching": 9,
+        "total": 12
+      }
+    },
+    "stock_control": {
+      "summary_sha256": "5ab006d828df3aaf84c5b581619937a3edbbc1d8ccc6205a57fc192e3c0f1514",
+      "cases": {
+        "1": {
+          "completed": 6,
+          "per_request_ttft_ms": [
+            180.96827389672399,
+            170.6875106319785,
+            181.22849892824888,
+            170.71544704958797,
+            176.2796393595636,
+            170.66623084247112
+          ],
+          "ttft": {
+            "count": 6,
+            "mean_ms": 175.090933451429,
+            "p50_ms": 173.49754320457578,
+            "p90_ms": 181.09838641248643
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.3498066579021755,
+            "p50_ms": 1.3671278683168273,
+            "p90_ms": 1.4159591387837165
+          },
+          "wave_ttft_mean_ms": [
+            180.96827389672399,
+            170.6875106319785,
+            181.22849892824888,
+            170.71544704958797,
+            176.2796393595636,
+            170.66623084247112
+          ],
+          "wave_output_tokens_per_s": [
+            142.74724028140432,
+            148.5639786327917,
+            145.14153183585572,
+            150.66396348493356,
+            148.4196840590836,
+            149.6634861801183
+          ],
+          "stream_chunks": {
+            "1": 192
+          },
+          "raw_request_sha256": "11ed31954abb8b4c6da942ce5989c948852f5ebf297d49c74ead4aaed985b973"
+        },
+        "4": {
+          "completed": 12,
+          "per_request_ttft_ms": [
+            160.27180291712284,
+            243.58028266578913,
+            204.28597554564476,
+            287.8761221654713,
+            158.63899374380708,
+            239.10899320617318,
+            285.2154020220041,
+            196.10208878293633,
+            157.04154502600431,
+            156.64944564923644,
+            280.9665137901902,
+            284.5482309348881
+          ],
+          "ttft": {
+            "count": 12,
+            "mean_ms": 221.19044970410565,
+            "p50_ms": 221.69748437590897,
+            "p90_ms": 285.1486849132925
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.8226060270261701,
+            "p50_ms": 1.785643841891039,
+            "p90_ms": 2.732784658550255
+          },
+          "wave_ttft_mean_ms": [
+            224.003545823507,
+            219.76636943873018,
+            219.80143385007977
+          ],
+          "wave_output_tokens_per_s": [
+            386.08806266356976,
+            389.27166561567617,
+            389.95970466660367
+          ],
+          "stream_chunks": {
+            "1": 384
+          },
+          "raw_request_sha256": "98596d080194900aaa14b52738e3e712ff1fcccf1745e2e099af647fa17e450e"
+        }
+      }
+    }
+  }
+}

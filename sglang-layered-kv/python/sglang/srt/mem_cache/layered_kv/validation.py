@@ -128,16 +128,28 @@ def configure_layered_kv(server_args):
         raise ValueError("Set decode_cuda_graph in the shared layered KV configuration")
     graph_decode = config.decode_cuda_graph and cfg.disaggregation_mode == "decode"
     decode_backend = "full" if graph_decode else "disabled"
+    graph_prefill = config.prefill_cuda_graph and cfg.disaggregation_mode == "prefill"
+    prefill_backend = "breakable" if graph_prefill else "disabled"
+    if config.prefill_handoff == "direct" and cfg.optimistic_prefill_attempts:
+        raise ValueError(
+            "Direct handoff requires the decode reservation before prefill"
+        )
     overlap = cfg.disaggregation_mode == "decode" and config.decode_overlap_schedule
     if overlap and cfg.disable_overlap_schedule:
         raise ValueError("--disable-overlap-schedule conflicts with layered-kv-config")
-    if cfg.cuda_graph_backend_prefill not in (None, "disabled"):
-        raise ValueError("Layered KV prefill uses eager execution")
+    if cfg.cuda_graph_backend_prefill not in (None, prefill_backend) or (
+        graph_prefill and (cfg.disable_prefill_cuda_graph or cfg.disable_cuda_graph)
+    ):
+        raise ValueError("Prefill CUDA graph flags conflict with layered-kv-config")
     if cfg.cuda_graph_backend_decode not in (None, decode_backend) or (
         graph_decode and (cfg.disable_decode_cuda_graph or cfg.disable_cuda_graph)
     ):
         raise ValueError("Decode CUDA graph flags conflict with layered-kv-config")
     model = model_config_of(server_args)
+    if config.prefill_prefix_attention == "cutlass_runs" and (
+        str(model.dtype) != "torch.bfloat16" or model.head_dim != 128
+    ):
+        raise ValueError("CUTLASS prefix runs require BF16 and head dimension 128")
     if config.decode_attention in ("fused", "fused_all") and (
         str(model.dtype) != "torch.bfloat16" or model.head_dim != 128
     ):
@@ -146,6 +158,15 @@ def configure_layered_kv(server_args):
             "other supported shapes can use direct or staged decode."
         )
     arch = model.hf_config.architectures or []
+    if config.resident_qwen_qkv and (
+        arch != ["Qwen3ForCausalLM"]
+        or model.head_dim != 128
+        or str(model.dtype) != "torch.bfloat16"
+        or cfg.quantization is not None
+    ):
+        raise ValueError(
+            "resident_qwen_qkv requires unquantized BF16 Qwen3 with head_dim=128"
+        )
     if len(arch) != 1 or arch[0] not in (
         "LlamaForCausalLM",
         "Qwen2ForCausalLM",
@@ -183,7 +204,8 @@ def configure_layered_kv(server_args):
         prefill_attention_backend="flashinfer",
         decode_attention_backend="flashinfer",
         page_size=config.page_size,
-        disable_prefill_cuda_graph=True,
+        disable_prefill_cuda_graph=not graph_prefill,
+        cuda_graph_backend_prefill=prefill_backend,
         cuda_graph_backend_decode=decode_backend,
         disable_decode_cuda_graph=not graph_decode,
         disable_overlap_schedule=not overlap,
@@ -192,8 +214,10 @@ def configure_layered_kv(server_args):
     )
     logging.getLogger(__name__).warning(
         "Experimental layered KV enabled: fixed P/D token quotas across four layer owners; "
-        "eager FlashInfer prefill, %s decode (CUDA graph %s), scheduler overlap %s. "
+        "%s prefill handoff (CUDA graph %s), %s decode (CUDA graph %s), scheduler overlap %s. "
         "Start the memory service and both DP2/TP1 servers concurrently.",
+        config.prefill_handoff,
+        prefill_backend,
         config.decode_attention,
         decode_backend,
         overlap,

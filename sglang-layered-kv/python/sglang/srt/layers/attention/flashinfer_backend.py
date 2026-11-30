@@ -322,6 +322,10 @@ def fast_prefill_plan(
 class FlashInferAttnBackend(AttentionBackend):
     """Flashinfer attention kernels."""
 
+    resident_decode = None
+    resident_local = None
+    _page_layout_probe = None
+
     # kv_indptr/qo_indptr are preallocated at (req pool + 1); an extend batch
     # can never carry more seqs than the pool.
     extend_dummy_seqs_capped_by_req_pool: bool = True
@@ -549,6 +553,19 @@ class FlashInferAttnBackend(AttentionBackend):
         self.prefill_wrapper_ragged = BatchPrefillWithRaggedKVCacheWrapper(
             self.workspace_buffer, "NHD", backend=fmha_backend
         )
+        self.prefix_run_attention = None
+        if (
+            self.layered_kv_pool is not None
+            and self.layered_kv_pool.direct_prefill
+            and self.layered_kv_pool.prefill_leases.plan_runs
+        ):
+            from sglang.srt.mem_cache.layered_kv.prefix_runs import PrefixRunAttention
+
+            self.prefix_run_attention = PrefixRunAttention(
+                self.layered_kv_pool,
+                self.workspace_buffer,
+                model_runner.model_config.num_attention_heads,
+            )
 
         # Two wrappers: one for sliding window attention and one for full attention.
         # Using two wrappers is unnecessary in the current PR, but are prepared for future PRs
@@ -581,6 +598,49 @@ class FlashInferAttnBackend(AttentionBackend):
             )
 
         self.owner_decode = None
+        self.resident_decode = (
+            self.layered_kv_pool.resident_worker if self.layered_kv_pool else None
+        )
+        if (
+            self.resident_decode is not None
+            and self.resident_decode.arena is not None
+            and self.resident_decode.client.config.all_trt
+        ):
+            from sglang.srt.mem_cache.layered_kv.owner_resident import NativePagedDecode
+
+            arena = self.resident_decode.arena
+            arena.lengths.fill_(1)
+            self.workspace_buffer.zero_()
+            self.resident_local = NativePagedDecode(
+                self.workspace_buffer,
+                arena.geometry.max_batch,
+                arena.geometry.q_heads,
+                self.page_size,
+                arena.geometry.context,
+                scale=128**-0.5,
+            )
+            self.decode_needs_flashinfer_plan = False
+            if self.layered_kv_pool.resident_qwen_qkv:
+                from sglang.kernels.ops.communication.owner_qwen_qkv import warmup_owner_qwen_qkv
+
+                warmup_owner_qwen_qkv(device_counter=self.resident_decode.qwen_device_counter)
+                logger.info(
+                    "Resident Qwen QKV GPU %s: CTA counter scope=%s, owner ticket release scope=system",
+                    self.resident_decode.device,
+                    "gpu" if self.resident_decode.qwen_device_counter else "system",
+                )
+        self._page_layout_probe = None
+        page_layout_dir = envs.SGLANG_DEBUG_FLASHINFER_PAGE_LAYOUT_DIR.get()
+        if page_layout_dir:
+            from sglang.srt.mem_cache.layered_kv.page_layout_probe import (
+                PageLayoutProbe,
+            )
+
+            self._page_layout_probe = PageLayoutProbe(model_runner, page_layout_dir)
+        if self.resident_decode is not None:
+            self.resident_decode.validate_decode_backend(
+                self.decode_backend, self.decode_use_tensor_cores
+            )
         if (
             self.layered_kv_pool is not None
             and self.layered_kv_pool.owner_decode_layers
@@ -810,6 +870,18 @@ class FlashInferAttnBackend(AttentionBackend):
             # request/length buffers and the request table directly. No packed
             # index stream or FlashInfer wrapper is consumed by this graph.
             self.forward_metadata = DecodeMetadata([])
+            if self.resident_local is not None:
+                if in_capture:
+                    self.resident_decode.remember(None, bs)
+                else:
+                    self.resident_decode.replay_plan = (
+                        None,
+                        bs,
+                        seq_lens_sum,
+                        self.req_to_token_pool.req_to_token,
+                        req_pool_indices,
+                        seq_lens,
+                    )
             return
         if (
             spec_info is not None
@@ -838,6 +910,28 @@ class FlashInferAttnBackend(AttentionBackend):
                 req_pool_indices=req_pool_indices,
                 plan=forward_batch.kv_loc_plan,
             )
+            if self.resident_decode is not None:
+                wrapper = self.decode_cuda_graph_metadata[bs][0]
+                if in_capture:
+                    self.resident_decode.remember(wrapper, bs)
+                else:
+                    self.resident_decode.replay_plan = (
+                        wrapper,
+                        bs,
+                        seq_lens_sum,
+                        self.req_to_token_pool.req_to_token,
+                        req_pool_indices,
+                        seq_lens,
+                    )
+            if (
+                self._page_layout_probe is not None
+                and not in_capture
+                and bs == 4
+                and seq_lens_sum is not None
+                and seq_lens_sum >= 4 * 7680
+            ):
+                self._page_layout_probe.save(self.decode_cuda_graph_metadata[bs][0], bs)
+                self._page_layout_probe = None
         elif forward_mode.is_target_verify():
             self.indices_updater_prefill.update(
                 req_pool_indices[:bs],
@@ -1134,6 +1228,13 @@ class FlashInferAttnBackend(AttentionBackend):
             self._prepare_dequant_workspace_metadata_for_extend(
                 forward_batch, use_ragged
             )
+            custom_indices = self.dq_page_table
+            if self.layered_kv_pool is not None and self.layered_kv_pool.direct_prefill:
+                custom_indices = self.layered_kv_pool.prefill_leases.plan(
+                    forward_batch, use_ragged
+                )
+                if self.prefix_run_attention is not None:
+                    self.prefix_run_attention.prepare(forward_batch)
 
             self.indices_updater_prefill.update(
                 forward_batch.req_pool_indices,
@@ -1149,7 +1250,7 @@ class FlashInferAttnBackend(AttentionBackend):
                 multi_item_params=multi_item_params,
                 cross_attention_custom_mask=forward_batch.cross_attention_custom_mask,
                 extend_prefix_lens_cpu=forward_batch.extend_prefix_lens_cpu,
-                custom_kv_indices=self.dq_page_table,
+                custom_kv_indices=custom_indices,
                 plan=forward_batch.kv_loc_plan,
             )
             self.forward_metadata = PrefillMetadata(
@@ -1551,17 +1652,26 @@ class FlashInferAttnBackend(AttentionBackend):
                     window_left=swa_window_left,
                     logits_soft_cap=logits_soft_cap,
                 )
-                o2, s2 = prefill_wrapper_paged.forward_return_lse(
-                    q.view(-1, layer.tp_q_head_num, layer.head_dim),
-                    kv_cache,
-                    causal=False,
-                    sm_scale=layer.scaling,
-                    window_left=swa_window_left,
-                    logits_soft_cap=logits_soft_cap,
-                    # Must use _float to avoid device-to-host copy that breaks cuda graph capture.
-                    k_scale=layer.k_scale_float,
-                    v_scale=layer.v_scale_float,
+                prefix_q = q.view(-1, layer.tp_q_head_num, layer.head_dim)
+                prefix_state = (
+                    self.prefix_run_attention.forward(
+                        prefix_q, kv_cache, layer, _safe_merge_state
+                    )
+                    if self.prefix_run_attention is not None
+                    else None
                 )
+                if prefix_state is None:
+                    prefix_state = prefill_wrapper_paged.forward_return_lse(
+                        prefix_q,
+                        kv_cache,
+                        causal=False,
+                        sm_scale=layer.scaling,
+                        window_left=swa_window_left,
+                        logits_soft_cap=logits_soft_cap,
+                        k_scale=layer.k_scale_float,
+                        v_scale=layer.v_scale_float,
+                    )
+                o2, s2 = prefix_state
 
                 o, _ = _safe_merge_state(o1, s1, o2, s2)
 
@@ -1590,6 +1700,70 @@ class FlashInferAttnBackend(AttentionBackend):
         forward_batch: ForwardBatch,
         save_kv_cache=True,
     ):
+        if self._page_layout_probe is not None and q.shape[0] == 4:
+            self._page_layout_probe.observe_query(layer, q, "model_q")
+        resident = self.resident_decode
+        direct_step = resident is not None and resident.direct_step(forward_batch)
+        if (
+            self.resident_local is not None
+            and layer.layer_id == self.token_to_kv_pool.start_layer
+        ):
+            from sglang.srt.model_executor.runner_utils.capture_mode import (
+                get_is_capture_mode,
+            )
+
+            if (
+                resident.started
+                and not get_is_capture_mode()
+                and not torch.cuda.is_current_stream_capturing()
+            ):
+                resident.arm(
+                    None,
+                    q.shape[0],
+                    forward_batch.seq_lens_sum,
+                    self.req_to_token_pool.req_to_token,
+                    forward_batch.req_pool_indices,
+                    forward_batch.seq_lens,
+                    direct=direct_step,
+                )
+        if resident is not None and not direct_step and layer.layer_id in resident.remote_layers:
+            from sglang.srt.model_executor.runner_utils.capture_mode import (
+                get_is_capture_mode,
+            )
+
+            recording = torch.cuda.is_current_stream_capturing()
+            # Warmups preceding the actual model capture execute real kernels
+            # but have no owner ARM. Capture records the requester protocol.
+            if recording or (resident.started and not get_is_capture_mode()):
+                q_view = q.reshape(-1, layer.tp_q_head_num, layer.head_dim)
+                if self._page_layout_probe is not None and q_view.shape[0] == 4:
+                    slot = resident.arena.query_slot(
+                        layer.layer_id, resident.owners[layer.layer_id], 4
+                    )
+                    self._page_layout_probe.observe_query(layer, slot, "owner_q_slot")
+                if (
+                    self.resident_local is None
+                    and not recording
+                    and layer.layer_id == resident.first_remote_layer
+                ):
+                    resident.arm(
+                        self.forward_metadata.decode_wrappers[0],
+                        q_view.shape[0],
+                        forward_batch.seq_lens_sum,
+                        self.req_to_token_pool.req_to_token,
+                        forward_batch.req_pool_indices,
+                        forward_batch.seq_lens,
+                    )
+                append = None
+                if k is not None and save_kv_cache:
+                    loc = KVWriteLoc.for_layer(forward_batch, layer)
+                    self.token_to_kv_pool._check_physical_write_loc(
+                        loc, "resident decode"
+                    )
+                    keys, values = self.token_to_kv_pool.get_kv_buffer(layer.layer_id)
+                    append = k, v, keys, values, loc.loc
+                o = resident.attend(q_view, layer, append)
+                return o.view(-1, layer.tp_q_head_num * layer.head_dim)
         if k is not None:
             assert v is not None
             if save_kv_cache:
@@ -1606,10 +1780,22 @@ class FlashInferAttnBackend(AttentionBackend):
                 )
 
         q = q.contiguous().view(-1, layer.tp_q_head_num, layer.head_dim)
+        if self._page_layout_probe is not None and q.shape[0] == 4:
+            self._page_layout_probe.observe_query(layer, q, "attention_q")
         if layer.layer_id in self.fused_peer_layers:
             o = self.token_to_kv_pool.forward_fused_decode(q, layer)
             return o.view(-1, layer.tp_q_head_num * layer.head_dim)
 
+        if self.resident_local is not None:
+            b = q.shape[0]
+            resident.check_layer(layer)
+            o = self.resident_local.run(
+                q,
+                self.token_to_kv_pool.get_kv_buffer(layer.layer_id),
+                resident.arena.pages(b, self.page_size),
+                resident.arena.lengths[:b],
+            )
+            return o.view(-1, layer.tp_q_head_num * layer.head_dim)
         decode_wrapper = self.forward_metadata.decode_wrappers[
             self._get_wrapper_idx(layer)
         ]

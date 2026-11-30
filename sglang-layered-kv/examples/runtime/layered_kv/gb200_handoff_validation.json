@@ -1,0 +1,522 @@
+{
+  "model": "Qwen3-4B BF16 (HTTP); deterministic BF16 input tensors (four-worker fixture)",
+  "placement": "four GPUs; one allocation per layer, K and V planes containing both D replicas; no P canonical or full-history staging",
+  "verification": {
+    "physical_page_4": {
+      "physical_layer_owners": [
+        3,
+        0,
+        2,
+        1
+      ],
+      "decode_graph": true,
+      "physical_cross_replica_pairs": [
+        "P0->D1",
+        "P1->D0"
+      ],
+      "decode_destination_page_ids": [
+        3,
+        2
+      ],
+      "valid_prompt_tokens": 6,
+      "next_decode_slot": 10,
+      "max_abs_vs_fp32": {
+        "1": 0.00769234,
+        "0": 0.00709105
+      },
+      "source_log": "direct-handoff-fixed-regression.log",
+      "source_sha256": "47832b49748507efcff234a87aaf66b91c1ed42a85ab1e8023c0cd0b90174a0b"
+    },
+    "physical_page_16": {
+      "physical_layer_owners": [
+        3,
+        0,
+        2,
+        1
+      ],
+      "decode_graph": true,
+      "physical_cross_replica_pairs": [
+        "P0->D1",
+        "P1->D0"
+      ],
+      "decode_destination_page_ids": [
+        3,
+        2
+      ],
+      "valid_prompt_tokens": 18,
+      "next_decode_slot": 34,
+      "max_abs_vs_fp32": {
+        "0": 0.00389886,
+        "1": 0.00567865
+      },
+      "source_log": "p16-physical-r2.log",
+      "source_sha256": "daf8e3259eabc3ba0f264f575b1c6621fe1c806571c593aa09f42afdae9b0392"
+    },
+    "abort": {
+      "source_sha256": "6eed04ece56ccbebe46d2e8830364d695c80680cd664ac07007f99510fc89711",
+      "result": {
+        "bootstrap_room": 44519826841932,
+        "prompt_tokens": 8192,
+        "cancel_delay_ms": 40,
+        "replacement_max_logprob_delta": 0.0,
+        "control": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 140.8906141296029,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "interrupted": {
+          "prefill_http": 500,
+          "decode_http": 500,
+          "decode_finish": {},
+          "elapsed_ms": 74.25734400749207,
+          "tokens": [],
+          "logprobs": []
+        },
+        "replacement": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 117.48645082116127,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        }
+      }
+    },
+    "abort-controls": {
+      "source_sha256": "c1d088068e03f34afc76df43bdd7be9d42a558bf06789c6235ce72c71d5a18df",
+      "result": {
+        "0": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 119.68387104570866,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "1": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 118.40530391782522,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "2": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 118.5767613351345,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "3": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 118.31423174589872,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "4": {
+          "prefill_http": 500,
+          "decode_http": 500,
+          "decode_finish": {},
+          "elapsed_ms": 74.31142497807741,
+          "tokens": [],
+          "logprobs": []
+        },
+        "5": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 118.58360935002565,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "6": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 118.74229786917567,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        },
+        "7": {
+          "prefill_http": 200,
+          "decode_http": 200,
+          "decode_finish": {
+            "type": "length",
+            "length": 12
+          },
+          "elapsed_ms": 118.9094977453351,
+          "tokens": [
+            220,
+            200,
+            271,
+            220,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271,
+            200,
+            271
+          ],
+          "logprobs": [
+            -4.454133987426758,
+            -2.8271472454071045,
+            -3.317014455795288,
+            -4.5600433349609375,
+            -2.9796571731567383,
+            -1.1308586597442627,
+            -2.081063747406006,
+            -0.06143401935696602,
+            -0.208731546998024,
+            -0.012221922166645527,
+            -0.09933580458164215,
+            -0.005004736129194498
+          ]
+        }
+      }
+    }
+  },
+  "broker_budget_observed": {
+    "source_log": "abort-server.log",
+    "sha256": "086e48a17effb7eb8357cad77a9ba12b56b531586a17df302ca6dfceb69382f1",
+    "per_gpu": {
+      "0": {
+        "canonical_gib": 4.5,
+        "history_staging_gib": 0.0,
+        "reserve_gib": 2.0
+      },
+      "1": {
+        "canonical_gib": 4.5,
+        "history_staging_gib": 0.0,
+        "reserve_gib": 2.0
+      },
+      "2": {
+        "canonical_gib": 4.5,
+        "history_staging_gib": 0.0,
+        "reserve_gib": 2.0
+      },
+      "3": {
+        "canonical_gib": 4.5,
+        "history_staging_gib": 0.0,
+        "reserve_gib": 2.0
+      }
+    }
+  },
+  "production_generation_by_prefill_chunk_size": {
+    "2048": {
+      "candidate": "direct final-page handoff + BREAKABLE prefill + fused FULL decode",
+      "reference": "stock NIXL; native FlashInfer",
+      "generation_summary": {
+        "tokens_compared": 192,
+        "token_mismatches": [],
+        "max_logprob_delta": 0.10906857252120972,
+        "logprob_atol": 0.08,
+        "passed": false
+      },
+      "positions_outside_gate": [
+        {
+          "request": 1,
+          "prompt_tokens": 128,
+          "step_zero_based": 5,
+          "candidate_id": 5868,
+          "reference_id": 5868,
+          "candidate_logprob": -1.0792759656906128,
+          "reference_logprob": -1.164496660232544
+        },
+        {
+          "request": 1,
+          "prompt_tokens": 128,
+          "step_zero_based": 10,
+          "candidate_id": 4194,
+          "reference_id": 4194,
+          "candidate_logprob": -0.8638916611671448,
+          "reference_logprob": -0.952135682106018
+        },
+        {
+          "request": 5,
+          "prompt_tokens": 2049,
+          "step_zero_based": 22,
+          "candidate_id": 6771,
+          "reference_id": 6771,
+          "candidate_logprob": -0.5339123606681824,
+          "reference_logprob": -0.6429809331893921
+        }
+      ],
+      "candidate_generation_sha256": "6732fc1bca4af6058e84b6f1ed7364964b346b19b6198700d129feb101c02c64",
+      "reference_generation_sha256": "3e14e07fa94aae725f5499cdf421b5e8a6e26ae02ec4c36671bc80374e36e49c"
+    },
+    "8192": {
+      "candidate": "direct final-page handoff + BREAKABLE prefill + fused FULL decode",
+      "reference": "stock NIXL; native FlashInfer",
+      "generation_summary": {
+        "tokens_compared": 192,
+        "token_mismatches": [],
+        "max_logprob_delta": 0.08824402093887318,
+        "logprob_atol": 0.08,
+        "passed": false
+      },
+      "positions_outside_gate": [
+        {
+          "request": 1,
+          "prompt_tokens": 128,
+          "step_zero_based": 5,
+          "candidate_id": 5868,
+          "reference_id": 5868,
+          "candidate_logprob": -1.0792759656906128,
+          "reference_logprob": -1.164496660232544
+        },
+        {
+          "request": 1,
+          "prompt_tokens": 128,
+          "step_zero_based": 10,
+          "candidate_id": 4194,
+          "reference_id": 4194,
+          "candidate_logprob": -0.8638916611671448,
+          "reference_logprob": -0.952135682106018
+        }
+      ],
+      "candidate_generation_sha256": "551a1af72d2780fb2dca067a81c246513b2b63a8d16fa5034e70395fa4051dbc",
+      "reference_generation_sha256": "7620e244095071bf2a9278a829eb9db4e6228922d05fd6e9d55b826da1ab8945"
+    }
+  }
+}

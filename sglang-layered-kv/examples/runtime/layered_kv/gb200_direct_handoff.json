@@ -1,0 +1,15 @@
+{
+  "socket_path": "/tmp/sglang-gb200-direct-handoff.sock",
+  "devices": [0, 1, 2, 3],
+  "prefill_tokens": 65536,
+  "decode_tokens": 65536,
+  "prefill_handoff": "direct",
+  "prefill_prefix_attention": "cutlass_runs",
+  "prefill_cuda_graph": true,
+  "decode_attention": "fused",
+  "decode_cuda_graph": true,
+  "decode_overlap_schedule": true,
+  "page_size": 1,
+  "reserve_bytes": 2147483648,
+  "connect_timeout": 1800.0
+}

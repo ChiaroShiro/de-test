@@ -168,6 +168,7 @@ def _set_kv_buffer_impl(
     size_limit: int,
     alt_stream: Optional[torch.cuda.Stream] = None,
     v_row_dim: Optional[int] = None,  # head_num * v_head_dim; defaults to row_dim
+    require_skip_zero: bool = False,
 ) -> None:
     v_row_dim = row_dim if v_row_dim is None else v_row_dim
     row_bytes = row_dim * store_dtype.itemsize
@@ -182,6 +183,13 @@ def _set_kv_buffer_impl(
             row_bytes=row_bytes,
             v_row_bytes=v_row_bytes,
             size_limit=size_limit,
+        )
+
+    if require_skip_zero:
+        # The generic indexed stores below write padding rows too. A shared
+        # canonical page uses row zero as the read-only empty-lane sentinel.
+        raise RuntimeError(
+            "Layered KV requires the CUDA store_cache kernel to preserve reserved slot zero"
         )
 
     if _is_xpu and v_row_dim == row_dim:
@@ -3031,6 +3039,7 @@ class MHATokenToKVPool(KVCache):
             size_limit=self.size + self.page_size,
             alt_stream=self.alt_stream,
             v_row_dim=self.v_row_dim,
+            require_skip_zero=getattr(self, "layered_kv_enabled", False),
         )
 
     def _quantized_scales(self, global_layer_id: int, k_scale, v_scale):

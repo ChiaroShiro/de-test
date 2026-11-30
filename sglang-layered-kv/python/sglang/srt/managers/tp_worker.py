@@ -437,6 +437,9 @@ class TpModelWorker(BaseTpWorker):
         )
         for mr in self.model_runner_list[1:]:
             mr.init_cuda_graphs(capture_decode_cuda_graph=capture_decode_cuda_graph)
+        resident = getattr(self.model_runner.token_to_kv_pool, "resident_worker", None)
+        if resident is not None:
+            resident.finish_capture()
 
     def ensure_decode_cuda_graphs(self, capture_bs: Optional[List[int]] = None):
         """Idempotently capture decode cuda graphs for all model runners (used

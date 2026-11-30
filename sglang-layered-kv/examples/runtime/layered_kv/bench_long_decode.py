@@ -9,6 +9,7 @@ import json
 import random
 import statistics
 import time
+import uuid
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from pathlib import Path
@@ -60,7 +61,15 @@ def distribution(values: list[float]) -> dict:
 
 
 async def generate(
-    session, url: str, index: int, prompt: list[int], length: int
+    session,
+    url: str,
+    index: int,
+    prompt: list[int],
+    length: int,
+    *,
+    request_id: str | None = None,
+    headers=None,
+    observe=None,
 ) -> Request:
     payload = {
         "input_ids": prompt,
@@ -71,6 +80,8 @@ async def generate(
             "max_new_tokens": length,
         },
     }
+    if request_id is not None:
+        payload["rid"] = request_id
     start = time.perf_counter()
     previous = 0
     first_count = 0
@@ -80,7 +91,10 @@ async def generate(
     output_ids = []
     metadata = {}
     sse_bytes = 0
-    async with session.post(f"{url}/generate", json=payload) as response:
+    request_kwargs = {"json": payload}
+    if headers is not None:
+        request_kwargs["headers"] = headers
+    async with session.post(f"{url}/generate", **request_kwargs) as response:
         if response.status != 200:
             raise RuntimeError(
                 f"Generation failed: {response.status} {await response.text()}"
@@ -119,6 +133,8 @@ async def generate(
             counts[width] += 1
             previous = completion
             last_time = timestamp
+            if observe is not None:
+                observe(completion, meta)
     if (
         previous != length
         or len(output_ids) != length
@@ -153,6 +169,41 @@ async def flush(session, port: int) -> None:
             raise RuntimeError(
                 f"Could not flush port {port}: {response.status} {message}"
             )
+
+
+async def prime_pd_connections(session, args):
+    """Warm up the four rank pairs, including their bootstrap connections."""
+    nonce = uuid.uuid4().hex
+    room_base = int(nonce[:12], 16)
+    rng = random.Random(args.seed + 2)
+
+    async def post(port, payload):
+        async with session.post(
+            f"http://127.0.0.1:{port}/generate", json=payload
+        ) as response:
+            response.raise_for_status()
+            return await response.json()
+
+    for p in range(2):
+        for d in range(2):
+            req = {
+                "rid": f"ttft-prime-{nonce}-{p}-{d}",
+                "bootstrap_host": "127.0.0.1",
+                "bootstrap_port": args.bootstrap_port,
+                "bootstrap_room": room_base + p * 2 + d,
+                "input_ids": [rng.randrange(32, 4096) for _ in range(args.input_len)],
+                "sampling_params": {
+                    "temperature": 0,
+                    "ignore_eos": True,
+                    "max_new_tokens": 2,
+                },
+            }
+            _, decoded = await asyncio.gather(
+                post(args.prefill_port, {**req,"routed_dp_rank":p}),
+                post(args.decode_port, {**req,"routed_dp_rank":d,"disagg_prefill_dp_rank":p}),
+            )
+            if decoded.get("meta_info",{}).get("completion_tokens") != 2:
+                raise RuntimeError(f"Connection warmup failed for P{p}→D{d}: {decoded}")
 
 
 async def run_case(args, session, concurrency: int, length: int) -> dict:
@@ -263,6 +314,8 @@ async def run(args) -> None:
     async with aiohttp.ClientSession(
         timeout=timeout, json_serialize=json.dumps, read_bufsize=512 * 1024
     ) as session:
+        if args.prime_pd_connections:
+            await prime_pd_connections(session, args)
         cases = []
         for concurrency, length in args.shape:
             cases.append(await run_case(args, session, concurrency, length))
@@ -270,6 +323,7 @@ async def run(args) -> None:
                 "mode": args.label,
                 "seed": args.seed,
                 "warmup_output": 256,
+                "prewarmed_all_pd_rank_pairs": args.prime_pd_connections,
                 "cases": cases,
             }
             (args.output / "summary.json").write_text(
@@ -284,6 +338,12 @@ def main() -> None:
     parser.add_argument("--url", default="http://127.0.0.1:30000")
     parser.add_argument("--prefill-port", type=int, default=30001)
     parser.add_argument("--decode-port", type=int, default=30002)
+    parser.add_argument("--bootstrap-port", type=int, default=8998)
+    parser.add_argument(
+        "--prime-pd-connections",
+        action="store_true",
+        help="Prime all four P/D rank pairs before each run's cache flush and distinct-seed warmup",
+    )
     parser.add_argument("--input-len", type=int, default=512)
     parser.add_argument("--seed", type=int, default=123)
     parser.add_argument("--serial-rounds", type=int, default=4)

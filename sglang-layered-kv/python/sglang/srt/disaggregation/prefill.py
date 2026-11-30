@@ -414,6 +414,12 @@ class PrefillBootstrapQueue:
             bootstrap_room=req.bootstrap_room,
             req_has_disagg_prefill_dp_rank=req.disagg_prefill_dp_rank is not None,
         )
+        if getattr(self.token_to_kv_pool, "direct_prefill", False):
+            req.disagg_kv_sender.direct_prefill_rid = req.rid
+            if backend == TransferBackend.FAKE:
+                self.token_to_kv_pool.prefill_leases.register_fake(
+                    req.rid, req.bootstrap_room, len(req.origin_input_ids)
+                )
         self._process_req(req)
         req.pending_bootstrap = True
         return True
@@ -441,6 +447,11 @@ class PrefillBootstrapQueue:
         # Base of the staging chunk grid (suffix-relative send coordinates).
         req.disagg_decode_prefix_len = decode_prefix_len
         num_pages = self._num_pages_to_send(req, decode_prefix_len)
+        if (
+            getattr(self.token_to_kv_pool, "direct_prefill", False)
+            and req.bootstrap_host != FAKE_BOOTSTRAP_HOST
+        ):
+            req.disagg_kv_sender.reserve_destination(req.rid, len(req.origin_input_ids))
         req.disagg_kv_sender.init(num_pages, req.metadata_buffer_index)
         req.pending_bootstrap = False
         return True
@@ -1733,6 +1744,13 @@ class SchedulerDisaggregationPrefillMixin:
 
         for seg_start, seg_end in segments:
             is_final_segment = seg_end == end_idx
+            sender = req.disagg_kv_sender
+            if getattr(sender, "uses_final_decode_pages", False):
+                # The request already wrote this range to the D reservation.
+                # No source-page list or D2H synchronization is required.
+                if last_chunk and is_final_segment:
+                    sender.publish_direct()
+                continue
             raw_kv_indices = self.req_to_token_pool.req_to_token[
                 req.kv.req_pool_idx, seg_start:seg_end
             ]

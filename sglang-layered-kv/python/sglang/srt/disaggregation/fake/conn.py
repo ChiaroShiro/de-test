@@ -38,6 +38,11 @@ class FakeKVManager(BaseKVManager):
 
 
 class FakeKVSender(BaseKVSender):
+    def clear(self):
+        rid = getattr(self, "direct_prefill_rid", None)
+        if rid is not None:
+            self.kv_mgr.pool.prefill_leases.release(rid)
+
     def __init__(
         self,
         mgr: BaseKVManager,

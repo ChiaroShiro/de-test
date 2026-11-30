@@ -26,6 +26,20 @@ class LayeredKVConfig:
     decode_cuda_graph: bool = False
     decode_overlap_schedule: bool = False
     prefill_prefix_only: bool = False
+    # Direct prefill writes leased decode pages on their final layer owner.
+    prefill_handoff: str = "copy"
+    prefill_cuda_graph: bool = False
+    prefill_prefix_attention: str = "paged"
+    resident_qwen_qkv: bool = False
+    resident_direct_max_tokens: int = 0
+
+    @property
+    def resident(self) -> bool:
+        return self.decode_attention == "resident" or self.all_trt
+
+    @property
+    def all_trt(self) -> bool:
+        return self.decode_attention in ("resident_all_trt", "direct_all_trt")
 
     def capacity(self, role: str) -> int:
         if role not in ("prefill", "decode"):
@@ -39,7 +53,15 @@ class LayeredKVConfig:
         return owners
 
     def needs_staging(self, role: str) -> bool:
-        return role == "prefill" or self.decode_attention == "staged"
+        if role == "prefill":
+            return self.prefill_handoff == "copy"
+        return self.decode_attention == "staged"
+
+    def layer_bytes(self, heads: int, dim: int) -> int:
+        rows = self.decode_tokens + self.page_size
+        if self.prefill_handoff == "copy":
+            rows += self.prefill_tokens + self.page_size
+        return 2 * 2 * rows * heads * dim * 2  # two replicas, K/V, BF16/FP16
 
     def fused_layers(self, owners, replica_rank: int) -> frozenset[int]:
         # Owner indices address cfg.devices. Decode replicas use entries 2 and 3.
@@ -96,11 +118,44 @@ def load_config(path: str) -> LayeredKVConfig:
         "fused_all",
         "owner",
         "owner_paired",
+        "resident",
+        "resident_all_trt",
+        "direct_all_trt",
     ):
         raise ValueError(
-            "decode_attention must be staged, direct, fused, fused_all, owner or owner_paired"
+            "decode_attention must be staged, direct, fused, fused_all, owner, "
+            "owner_paired, resident, resident_all_trt or direct_all_trt"
         )
-    for flag in ("decode_cuda_graph", "decode_overlap_schedule", "prefill_prefix_only"):
+    if cfg.resident and (
+        cfg.page_size not in (1, 16) or cfg.prefill_handoff != "direct"
+    ):
+        raise ValueError(
+            "Resident decode requires 1- or 16-token pages and direct prefill handoff"
+        )
+    if cfg.all_trt and cfg.page_size != 16:
+        raise ValueError("Full TRT decode requires a 16-token paged allocator")
+    if cfg.resident_qwen_qkv and not cfg.all_trt:
+        raise ValueError("resident_qwen_qkv requires a full TRT decode configuration")
+    if type(cfg.resident_direct_max_tokens) is not int or cfg.resident_direct_max_tokens < 0:
+        raise ValueError("resident_direct_max_tokens must be a nonnegative integer")
+    if cfg.resident_direct_max_tokens and cfg.decode_attention != "resident_all_trt":
+        raise ValueError("Adaptive placement requires resident_all_trt")
+    if cfg.prefill_handoff not in ("copy", "direct"):
+        raise ValueError("prefill_handoff must be copy or direct")
+    if cfg.prefill_prefix_attention not in ("paged", "cutlass_runs"):
+        raise ValueError("prefill_prefix_attention must be paged or cutlass_runs")
+    if (
+        cfg.prefill_prefix_attention == "cutlass_runs"
+        and cfg.prefill_handoff != "direct"
+    ):
+        raise ValueError("cutlass_runs requires direct prefill handoff")
+    for flag in (
+        "decode_cuda_graph",
+        "decode_overlap_schedule",
+        "prefill_prefix_only",
+        "prefill_cuda_graph",
+        "resident_qwen_qkv",
+    ):
         if type(getattr(cfg, flag)) is not bool:
             raise ValueError(f"{flag} must be a boolean")
     if cfg.decode_cuda_graph and cfg.decode_attention == "staged":
@@ -109,6 +164,8 @@ def load_config(path: str) -> LayeredKVConfig:
         )
     if cfg.decode_overlap_schedule and not cfg.decode_cuda_graph:
         raise ValueError("decode_overlap_schedule requires decode_cuda_graph")
+    if cfg.prefill_cuda_graph and cfg.prefill_handoff != "direct":
+        raise ValueError("prefill_cuda_graph requires direct prefill handoff")
     if cfg.layer_owners is not None and (
         not cfg.layer_owners
         or any(type(d) is not int or d not in range(4) for d in cfg.layer_owners)

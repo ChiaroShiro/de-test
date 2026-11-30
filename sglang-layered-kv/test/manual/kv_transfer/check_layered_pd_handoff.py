@@ -38,9 +38,9 @@ def serve(config_path):
     CheckedMemoryService(load_config(config_path)).run()
 
 
-def samples(prefill_rank, layer_id, device):
+def samples(prefill_rank, layer_id, device, tokens=7):
     gen = torch.Generator().manual_seed(501 + 10 * prefill_rank + layer_id)
-    k, v = torch.randn(2, 7, 2, 128, generator=gen).to(device, torch.bfloat16)
+    k, v = torch.randn(2, tokens, 2, 128, generator=gen).to(device, torch.bfloat16)
     q = torch.randn(1, 4, 128, generator=gen).to(device, torch.bfloat16)
     return q, k, v
 
@@ -48,6 +48,16 @@ def samples(prefill_rank, layer_id, device):
 def check_layout(pool):
     for layer, mapping in enumerate(pool._connection._mappings):
         cursor = mapping.data_ptr()
+        if pool._connection.config.prefill_handoff == "direct":
+            k, v = pool.role_buffers("decode_all", 0)
+            for plane_no, plane in enumerate((k[layer], v[layer])):
+                assert plane.data_ptr() == cursor
+                for rank in range(2):
+                    fragment = pool.role_buffers("decode", rank)[plane_no][layer]
+                    assert fragment.data_ptr() == cursor and fragment.is_contiguous()
+                    cursor += fragment.nbytes
+            assert cursor == mapping.data_ptr() + mapping.nbytes
+            continue
         for role in ("prefill", "decode"):
             for rank in range(2):
                 for planes in pool.role_buffers(role, rank):
@@ -58,37 +68,168 @@ def check_layout(pool):
         assert cursor == mapping.data_ptr() + mapping.nbytes
 
 
-def prefill(pool, table, layers):
+def prefill(pool, table, layers, dest_pages):
     from sglang.srt.model_executor.forward_batch_info import ForwardMode
 
     device = pool.device
-    slots = torch.tensor([16, 17, 18, 19, 4, 5], device=device)
+    page_size = pool.page_size
+    count = page_size + 2
+    slots = torch.cat(
+        (
+            torch.arange(4 * page_size, 5 * page_size),
+            torch.arange(page_size, page_size + 2),
+        )
+    ).to(device)
     producer, sender = (torch.cuda.Stream(device=device) for _ in range(2))
-    table[1, :6] = slots.int()
+    table[1, :count] = slots.int()
     producer.wait_stream(torch.cuda.current_stream(device))
-    for start, end, src, dst in ((0, 4, 4, 3), (4, 6, 1, 2)):
+    if pool.direct_prefill:
+        pool.prefill_leases.register(
+            "live", 101, 1 - pool.replica_rank, np.asarray(dest_pages), count
+        )
+    for start, end, src, dst in (
+        (0, page_size, 4, dest_pages[0]),
+        (page_size, count, 1, dest_pages[1]),
+    ):
         with torch.cuda.stream(producer):
             batch = SimpleNamespace(
                 forward_mode=ForwardMode.EXTEND,
                 req_pool_indices=torch.tensor([1], device=device),
                 seq_lens_cpu=torch.tensor([end]),
                 extend_prefix_lens_cpu=[start],
+                extend_seq_lens_cpu=[end - start],
+                rids=["live"],
             )
+            if pool.direct_prefill:
+                prefix_indices = pool.prefill_leases.plan(batch, use_ragged=True)
             for layer in layers:
-                _, k, v = samples(pool.replica_rank, layer.layer_id, device)
+                _, k, v = samples(pool.replica_rank, layer.layer_id, device, count + 1)
                 with pool.layer_scope(layer, batch):
+                    if pool.direct_prefill:
+                        resident_keys, _ = pool.get_kv_buffer(layer.layer_id)
+                        torch.testing.assert_close(
+                            resident_keys[prefix_indices.long()],
+                            k[:start],
+                            rtol=0,
+                            atol=0,
+                        )
                     pool.set_kv_buffer(
                         layer, slots[start:end], k[start:end], v[start:end]
                     )
         # No producer synchronize: the serving handoff must wait for owner writes.
         with torch.cuda.stream(sender):
-            pool.copy_pages_to_decode(
-                np.array([src]), np.array([dst]), 1 - pool.replica_rank, end - start
-            )
+            if pool.direct_prefill:
+                if end == count:
+                    pool.prefill_leases.complete(101)
+                    pool.prefill_leases.release("live")
+            else:
+                pool.copy_pages_to_decode(
+                    np.array([src]), np.array([dst]), 1 - pool.replica_rank, end - start
+                )
         sender.synchronize()
+    if pool.direct_prefill:
+        # A late abort racing plan cannot release the old D slots until all
+        # layers drain. The next request can reuse exactly the same pages.
+        leases = pool.prefill_leases
+        leases.register("aborted", 103, pool.replica_rank, np.array([4]), 1)
+        batch.rids, batch.extend_prefix_lens_cpu, batch.extend_seq_lens_cpu = (
+            ["aborted"],
+            [0],
+            [1],
+        )
+        leases.plan(batch, True)
+        leases.cancel(103)
+        assert not leases.drained(103)
+        for layer in layers:
+            with pool.layer_scope(layer, batch):
+                assert not leases.drained(103)
+                _, k, v = samples(pool.replica_rank, layer.layer_id, device)
+                pool.set_kv_buffer(layer, slots[:1], k[:1], v[:1])
+        assert leases.drained(103)
+        leases.release("aborted")
+        leases.register("replacement", 104, pool.replica_rank, np.array([4]), 1)
+        batch.rids = ["replacement"]
+        leases.plan(batch, True)
+        for layer in layers:
+            with pool.layer_scope(layer, batch):
+                _, k, v = samples(pool.replica_rank, layer.layer_id, device)
+                pool.set_kv_buffer(
+                    layer, slots[:1], torch.ones_like(k[:1]), torch.ones_like(v[:1])
+                )
+        leases.complete(104)
+        leases.release("replacement")
+        assert torch.all(
+            pool.role_buffers("decode", pool.replica_rank)[0][0][4 * page_size] == 1
+        )
+        check_mixed_destinations(pool, layers)
 
 
-def decode(pool, table, layers, profile_dir):
+def check_mixed_destinations(pool, layers):
+    from sglang.srt.model_executor.forward_batch_info import ForwardMode
+
+    # Each P worker writes one request to each D replica in a single batch.
+    # Use a distinct page per P, separate from the handoff and abort fixtures.
+    p = pool.replica_rank
+    lease0, lease1 = (f"mixed-{p}-{d}" for d in range(2))
+    rooms = (201, 202)
+    page = 1 if p == 0 else 5
+    leases = pool.prefill_leases
+    for d, rid in enumerate((lease0, lease1)):
+        leases.register(rid, rooms[d], d, np.array([page]), 1)
+    batch = SimpleNamespace(
+        forward_mode=ForwardMode.EXTEND,
+        rids=[lease0, lease1],
+        extend_prefix_lens_cpu=[0, 0],
+        extend_seq_lens_cpu=[1, 1],
+    )
+    leases.plan(batch, use_ragged=False)
+    dummy = torch.zeros(2, dtype=torch.int64, device=pool.device)
+    for layer in layers:
+        kv = torch.empty(2, 2, 128, dtype=torch.bfloat16, device=pool.device)
+        kv[0].fill_(7 + p)
+        kv[1].fill_(17 + p)
+        with pool.layer_scope(layer, batch):
+            pool.set_kv_buffer(layer, dummy, kv, kv)
+    for d, rid in enumerate((lease0, lease1)):
+        leases.complete(rooms[d])
+        for tensor in pool.role_buffers("decode", d)[0]:
+            assert (tensor[page * pool.page_size] == 7 + 10 * d + p).all().item()
+        leases.release(rid)
+
+
+def allocate_decode_rows(pool):
+    """Obtain reordered pages and append the new token using the real serving allocator."""
+    from sglang.srt.mem_cache.allocator.paged import PagedTokenToKVPoolAllocator
+
+    size = pool.page_size
+    allocator = PagedTokenToKVPoolAllocator(
+        pool.size, size, pool.dtype, pool.device, pool, need_sort=True
+    )
+    allocator.alloc(size)  # Keep page 1 busy.
+    second = allocator.alloc(size)
+
+    def extend(prefix, length, last):
+        old, new = (torch.tensor([n], dtype=torch.int64) for n in (prefix, length))
+        return allocator.alloc_extend(
+            old.to(pool.device), old, new.to(pool.device), new, last, length - prefix
+        )
+
+    first = extend(0, size, torch.tensor([-1], device=pool.device))
+    spare = allocator.alloc(allocator.available_size())
+    allocator.free(second)
+    tail = extend(size, size + 2, first[-1:])
+    allocator.free(spare)
+    new_len = torch.tensor([size + 3])
+    latest = allocator.alloc_decode(new_len.to(pool.device), new_len, tail[-1:])
+    assert (
+        first[0].item() == size * 3
+        and tail[0].item() == size * 2
+        and latest.item() == tail[-1].item() + 1
+    )
+    return torch.cat([first, tail, latest])
+
+
+def decode(pool, table, layers, profile_dir, allocated_rows):
     from flashinfer import BatchDecodeWithPagedKVCacheWrapper
     from sglang.srt.layers.attention.flashinfer_backend import (
         DecodeMetadata,
@@ -98,11 +239,14 @@ def decode(pool, table, layers, profile_dir):
     from sglang.srt.model_executor.forward_batch_info import ForwardMode
 
     device = pool.device
-    # Two independently allocated, reordered pages. Row 10 is the new decode
-    # token, row 11 is outside the published final chunk and must keep its sentinel.
-    slots = torch.tensor([12, 13, 14, 15, 8, 9, 10], device=device, dtype=torch.int32)
-    table[1, :7] = slots
-    lengths = torch.tensor([7], device=device, dtype=torch.int64)
+    # D's page order differs from P's. Publish one whole page and two
+    # valid rows of the second; the next decode row is in its unused tail.
+    page_size = pool.page_size
+    count = page_size + 2
+    next_slot = 2 * page_size + 2
+    slots = allocated_rows.int()
+    table[1, : count + 1] = slots
+    lengths = torch.tensor([count + 1], device=device, dtype=torch.int64)
     batch = SimpleNamespace(
         forward_mode=ForwardMode.DECODE,
         seq_lens=lengths,
@@ -117,7 +261,7 @@ def decode(pool, table, layers, profile_dir):
         workspace, "NHD", backend="fa2", use_tensor_cores=bool(pool.owner_decode_layers)
     )
     wrapper.plan(
-        torch.tensor([0, 7], device=device, dtype=torch.int32),
+        torch.tensor([0, count + 1], device=device, dtype=torch.int32),
         slots,
         torch.ones(1, device=device, dtype=torch.int32),
         4,
@@ -135,6 +279,8 @@ def decode(pool, table, layers, profile_dir):
     backend.num_wrappers = 1
     backend.forward_metadata = DecodeMetadata([wrapper])
     backend.fused_peer_layers = pool.fused_decode_layers
+    backend.resident_decode = None
+    backend._page_layout_probe = None
     backend.owner_decode = (
         OwnerFlashInfer(pool, workspace, layer_ids=pool.owner_decode_layers)
         if pool.owner_decode_layers
@@ -142,15 +288,15 @@ def decode(pool, table, layers, profile_dir):
     )
     max_abs = 0.0
     for layer in layers:
-        q, k, v = samples(1 - pool.replica_rank, layer.layer_id, device)
+        q, k, v = samples(1 - pool.replica_rank, layer.layer_id, device, count + 1)
         for cache, expected in (
             (pool.k_buffer[layer.layer_id], k),
             (pool.v_buffer[layer.layer_id], v),
         ):
             torch.testing.assert_close(
-                cache[slots[:-1].long()], expected[:6], rtol=0, atol=0
+                cache[slots[:-1].long()], expected[:count], rtol=0, atol=0
             )
-            assert (cache[10:12] == -77).all().item()
+            assert (cache[next_slot : 3 * page_size] == -77).all().item()
         with pool.layer_scope(layer, batch):
             actual = backend.forward_decode(q, k[-1:], v[-1:], layer, batch)
         keys = k.transpose(0, 1).repeat_interleave(2, 0).float()
@@ -161,7 +307,7 @@ def decode(pool, table, layers, profile_dir):
         max_abs = max(max_abs, (actual - ref).abs().max().item())
         torch.testing.assert_close(actual, ref, rtol=0.02, atol=0.01)
         torch.testing.assert_close(
-            pool.v_buffer[layer.layer_id][10], v[-1], rtol=0, atol=0
+            pool.v_buffer[layer.layer_id][next_slot], v[-1], rtol=0, atol=0
         )
     if pool._connection.config.decode_cuda_graph:
         max_abs = max(
@@ -188,11 +334,21 @@ def check_graph_replay(pool, table, layers, backend, profile_dir):
         )
 
     context = table.shape[1]
-    table[1:3] = (
-        (torch.randperm(2 * context, generator=generator, device=device) + 1)
-        .reshape(2, context)
-        .int()
-    )
+    if pool.page_size == 16:
+        pages = (
+            torch.randperm(2 * context // 16, generator=generator, device=device) + 1
+        )
+        table[1:3] = (
+            (pages[:, None] * 16 + torch.arange(16, device=device))
+            .reshape(2, context)
+            .int()
+        )
+    else:
+        table[1:3] = (
+            (torch.randperm(2 * context, generator=generator, device=device) + 1)
+            .reshape(2, context)
+            .int()
+        )
     q, k, v = random((4, 2, 4, 128)), random((4, 2, 2, 128)), random((4, 2, 2, 128))
     keys, values = [], []
     for k_cache, v_cache in zip(pool.k_buffer, pool.v_buffer):
@@ -366,17 +522,20 @@ def check_owner_views(pool):
             assert (local[0] == -77).all().item()
 
 
-def worker(index, config_path, barrier, check_owner, profile_dir):
+def worker(index, config_path, barrier, destinations, check_owner, profile_dir):
     from sglang.srt.layers.radix_attention import RadixAttention
     from sglang.srt.mem_cache.layered_kv.config import load_config
     from sglang.srt.mem_cache.layered_kv.pool import LayeredKVPool
+    from sglang.srt.mem_cache.common import kv_to_page_indices
 
     cfg = load_config(config_path)
     device = torch.device("cuda", cfg.devices[index])
     torch.cuda.set_device(device)
     role = "prefill" if index < 2 else "decode"
     table = torch.zeros(
-        (3, 256 if cfg.decode_cuda_graph else 12), dtype=torch.int32, device=device
+        (3, 256 if cfg.decode_cuda_graph else max(12, cfg.page_size + 3)),
+        dtype=torch.int32,
+        device=device,
     )
     pool = LayeredKVPool(
         cfg.capacity(role),
@@ -397,6 +556,10 @@ def worker(index, config_path, barrier, check_owner, profile_dir):
         check_layout(pool)
         layers = [RadixAttention(4, 128, 1 / math.sqrt(128), 2, i) for i in range(4)]
         if role == "decode":
+            allocated = allocate_decode_rows(pool)
+            destinations[index - 2].put(
+                kv_to_page_indices(allocated[:-1], cfg.page_size).tolist()
+            )
             for cache in pool.k_buffer + pool.v_buffer:
                 cache.fill_(-77)
             torch.cuda.synchronize(device)
@@ -404,10 +567,10 @@ def worker(index, config_path, barrier, check_owner, profile_dir):
                 check_owner_views(pool)
         barrier.wait()
         if role == "prefill":
-            prefill(pool, table, layers)
+            prefill(pool, table, layers, destinations[1 - index].get(timeout=120))
         barrier.wait()
         if role == "decode":
-            decode(pool, table, layers, profile_dir)
+            decode(pool, table, layers, profile_dir, allocated)
         barrier.wait()
     finally:
         pool.close()
@@ -420,8 +583,10 @@ def main():
         choices=("direct", "staged", "fused", "fused_all", "owner", "owner_paired"),
         default="direct",
     )
+    parser.add_argument("--page-size", type=int, choices=(4, 16), default=4)
     parser.add_argument("--cuda-graph", action="store_true")
     parser.add_argument("--prefill-prefix-only", action="store_true")
+    parser.add_argument("--direct-handoff", action="store_true")
     parser.add_argument("--check-owner-views", action="store_true")
     parser.add_argument(
         "--profile-dir",
@@ -440,12 +605,17 @@ def main():
             json.dumps(
                 dict(
                     socket_path=str(Path(directory) / "kv.sock"),
-                    prefill_tokens=24,
-                    decode_tokens=512 if args.cuda_graph else 16,
-                    page_size=4,
+                    prefill_tokens=6 * args.page_size,
+                    decode_tokens=(
+                        512
+                        if args.cuda_graph
+                        else ((6 if args.direct_handoff else 4) * args.page_size)
+                    ),
+                    page_size=args.page_size,
                     decode_attention=args.decode_attention,
                     decode_cuda_graph=args.cuda_graph,
                     prefill_prefix_only=args.prefill_prefix_only,
+                    prefill_handoff="direct" if args.direct_handoff else "copy",
                     reserve_bytes=0,
                     connect_timeout=120,
                     layer_owners=[3, 0, 2, 1],
@@ -460,6 +630,7 @@ def main():
                 (
                     config_path,
                     ctx.Barrier(4, timeout=120),
+                    [ctx.Queue(), ctx.Queue()],
                     args.check_owner_views,
                     args.profile_dir,
                 ),
@@ -474,7 +645,7 @@ def main():
     print(
         f"PASS: four physical owners, cross-replica partial page handoff and {args.decode_attention} "
         f"decode (CUDA graph={args.cuda_graph}, prefix-only prefetch={args.prefill_prefix_only}, "
-        f"owner-context alias check={args.check_owner_views})"
+        f"owner-context alias check={args.check_owner_views}, direct handoff={args.direct_handoff}, page size={args.page_size})"
     )
 
 

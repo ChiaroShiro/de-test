@@ -28,7 +28,10 @@ from sglang.srt.model_executor.cuda_graph_config import (
     check_cuda_graph_backend,
 )
 from sglang.srt.model_executor.forward_batch_info import ForwardBatch, PPProxyTensors
-from sglang.srt.model_executor.forward_context import get_token_to_kv_pool
+from sglang.srt.model_executor.forward_context import (
+    get_attn_backend,
+    get_token_to_kv_pool,
+)
 from sglang.srt.model_loader.weight_utils import (
     default_weight_loader,
     maybe_remap_kv_scale_name,
@@ -318,6 +321,21 @@ class Qwen3Attention(nn.Module):
     ) -> torch.Tensor:
         if get_exec().deterministic.rl_on_policy_target is not None:
             hidden_states = hidden_states.bfloat16()
+
+        if _is_cuda and forward_batch.forward_mode.is_decode():
+            pool = get_token_to_kv_pool()
+            if getattr(pool, "resident_qwen_qkv", False):
+                qkv, _ = self.qkv_proj(hidden_states)
+                attn_output = pool.resident_worker.qwen_attention(
+                    self,
+                    positions,
+                    qkv,
+                    forward_batch,
+                    pool,
+                    get_attn_backend().resident_local,
+                )
+                output, _ = self.o_proj(attn_output)
+                return output
 
         save_kv_cache = True
         use_aiter_fused = False

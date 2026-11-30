@@ -1,0 +1,13 @@
+{
+  "socket_path": "/tmp/sglang-layered-resident.sock",
+  "devices": [0, 1, 2, 3],
+  "prefill_tokens": 32768,
+  "decode_tokens": 32768,
+  "prefill_handoff": "direct",
+  "prefill_cuda_graph": true,
+  "decode_attention": "resident",
+  "decode_cuda_graph": true,
+  "decode_overlap_schedule": true,
+  "page_size": 1,
+  "connect_timeout": 600
+}

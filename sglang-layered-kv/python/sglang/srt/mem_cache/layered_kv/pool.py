@@ -31,12 +31,17 @@ class LayeredKVPool(MHATokenToKVPool):
         replica_rank: int,
         req_to_token_pool,
         model_identity: str,
+        q_head_num: int | None = None,
+        model_context_len: int | None = None,
         **kwargs,
     ):
         self._config_path = layered_kv_config
         self.role = role
         self.replica_rank = replica_rank
         self._model_identity = model_identity
+        self._q_head_num = q_head_num
+        self._model_context_len = model_context_len
+        self.resident_worker = None
         self._req_to_token_pool = req_to_token_pool
         self._connection = None
         self._closed = False
@@ -94,11 +99,21 @@ class LayeredKVPool(MHATokenToKVPool):
             page_size=self.page_size,
             device=self.device,
             model_identity=self._model_identity,
+            q_heads=self._q_head_num,
+            max_batch=self._req_to_token_pool.req_to_token.shape[0],
+            context=self._req_to_token_pool.req_to_token.shape[1],
+            model_context_len=self._model_context_len,
         )
         if self._connection.capacity(self.role) != self.size:
             raise ValueError("Broker and scheduler KV capacities disagree")
         self.session_id = self._connection.session_id
         config = self._connection.config
+        self.resident_qwen_qkv = self.role == "decode" and config.resident_qwen_qkv
+        self.prefill_leases = None
+        self.direct_prefill = (
+            self.role == "prefill" and config.prefill_handoff == "direct"
+        )
+        self.prefill_breakable_graph = self.direct_prefill and config.prefill_cuda_graph
         self.owner_decode_layers = (
             config.owner_layers(self._connection.owners, self.replica_rank)
             if self.role == "decode"
@@ -117,10 +132,25 @@ class LayeredKVPool(MHATokenToKVPool):
             if self.fused_decode_layers and config.decode_cuda_graph
             else None
         )
-        self.k_buffer, self.v_buffer = self._connection.buffers(self.role)
+        if self.direct_prefill:
+            from sglang.srt.mem_cache.layered_kv.handoff import PrefillPageLeases
+
+            self.k_buffer, self.v_buffer = self._connection.buffers("decode_all", 0)
+            self.prefill_leases = PrefillPageLeases(
+                self.k_buffer[0].device,
+                config.decode_tokens,
+                self.page_size,
+                plan_runs=config.prefill_prefix_attention == "cutlass_runs",
+            )
+        else:
+            self.k_buffer, self.v_buffer = self._connection.buffers(self.role)
         # Pin stream, synchronization and transfer allocations to the IPC
         # import device even when the caller supplied the unindexed "cuda".
         self.device = str(self.k_buffer[0].device)
+        if config.resident:
+            from .resident_service import ResidentWorker
+
+            self.resident_worker = ResidentWorker(self._connection)
         if config.needs_staging(self.role):
             shape = self.k_buffer[0].shape
             self._stages = [
@@ -134,8 +164,21 @@ class LayeredKVPool(MHATokenToKVPool):
         self._prefill_prefix_only = (
             self.role == "prefill" and config.prefill_prefix_only
         )
-        self._kv_buffer_descs = self._build_kv_buffer_descs()
+        if not self.direct_prefill:
+            self._kv_buffer_descs = self._build_kv_buffer_descs()
         self._init_data_ptrs_and_strides()
+
+    def get_contiguous_buf_infos(self):
+        if self.direct_prefill:
+            # The layered transport registers geometry, never a separate P
+            # allocation. These are the complete, physically backed D planes.
+            tensors = self.k_buffer + self.v_buffer
+            return (
+                [t.data_ptr() for t in tensors],
+                [t.nbytes for t in tensors],
+                [t.stride(0) * t.element_size() * self.page_size for t in tensors],
+            )
+        return super().get_contiguous_buf_infos()
 
     def _finalize_allocation_log(self, num_tokens: int):
         canonical = sum(
@@ -174,10 +217,16 @@ class LayeredKVPool(MHATokenToKVPool):
     def role_buffers(self, role: str, replica_rank=None):
         return self._connection.buffers(role, replica_rank)
 
+    def layer_is_local(self, layer_id):
+        compute_index = self.replica_rank + (2 if self.role == "decode" else 0)
+        return self._connection.owners[layer_id] == compute_index
+
     def owner_kv_buffers(self, layer_id):
         return self._connection.owner_kv_buffers(layer_id)
 
     def check_alive(self):
+        if self.resident_worker is not None:
+            self.resident_worker.check_alive()
         if self._failed:
             raise RuntimeError(
                 "Interrupted layered KV forward may have published partial rows; "
@@ -193,6 +242,8 @@ class LayeredKVPool(MHATokenToKVPool):
         """Enqueue this chunk's token rows from P into D's allocated page IDs."""
         from sglang.srt.mem_cache.layered_kv import native
 
+        if self.direct_prefill:
+            raise RuntimeError("Direct prefill has no source KV pages to copy")
         self.check_alive()
         torch.cuda.current_stream(self.device).wait_event(self._published)
         if len(source_pages) != len(dest_pages):
@@ -226,6 +277,9 @@ class LayeredKVPool(MHATokenToKVPool):
         if self._next_layer is not None:
             raise RuntimeError("Previous layered KV forward did not finish all layers")
         self._next_layer = self.start_layer
+        if self.direct_prefill:
+            self.prefill_leases.begin()
+            return
         # A fresh prompt has no prior KV to fetch. FlashInfer consumes this
         # step's K/V directly in ragged prefill, or reads the just-stored
         # canonical rows in paged prefill. Chunked continuations only need
@@ -354,6 +408,8 @@ class LayeredKVPool(MHATokenToKVPool):
             self._decode_inputs = None
             if self.role == "prefill":
                 self._published.record(torch.cuda.current_stream(self.device))
+                if self.direct_prefill:
+                    self.prefill_leases.finish()
 
     @contextmanager
     def layer_scope(self, layer, forward_batch):
@@ -366,6 +422,8 @@ class LayeredKVPool(MHATokenToKVPool):
             # only part of the batch committed. There is no rollback protocol;
             # resetting layer counters would allow reuse of inconsistent KV.
             self._failed = True
+            if self.direct_prefill:
+                self.prefill_leases.finish(failed=True)
             raise
 
     def get_kv_buffer(self, layer_id: int):
@@ -428,6 +486,31 @@ class LayeredKVPool(MHATokenToKVPool):
         if dcp_kv_mask is not None or layer_id_override is not None:
             raise ValueError("Layered KV does not support DCP or layer aliases")
         k_buf, v_buf = self.get_kv_buffer(layer.layer_id)
+        if self.direct_prefill:
+            from sglang.srt.mem_cache.memory_pool import _set_kv_buffer_impl
+
+            if cache_k.dtype != self.dtype:
+                cache_k = (cache_k if k_scale is None else cache_k / k_scale).to(
+                    self.dtype
+                )
+                cache_v = (cache_v if v_scale is None else cache_v / v_scale).to(
+                    self.dtype
+                )
+            _set_kv_buffer_impl(
+                cache_k,
+                cache_v,
+                k_buf,
+                v_buf,
+                self.prefill_leases.write_slots[: cache_k.shape[0]],
+                row_dim=self.row_dim,
+                store_dtype=self.store_dtype,
+                device_module=self.device_module,
+                size_limit=k_buf.shape[0],
+                alt_stream=None,
+                v_row_dim=self.v_row_dim,
+                require_skip_zero=True,
+            )
+            return
         if not self._stage_forward:
             # The ordinary NHD store writes the new token directly to owner
             # HBM. Launching the reader on this stream orders the RAW dependency.
@@ -473,5 +556,7 @@ class LayeredKVPool(MHATokenToKVPool):
             # they stay retained until worker exit, as do the owner's buffers.
             native.drain()
         finally:
+            if self.resident_worker is not None:
+                self.resident_worker.close()
             if self._connection is not None:
                 self._connection.close()

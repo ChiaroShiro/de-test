@@ -262,6 +262,7 @@ class DecodeCudaGraphRunner(BaseCudaGraphRunner):
     dllm_attention = None
     # Set in __init__: which DSpark runner's prep the glue graph serves past the guard.
     _draft_metadata_glue = False
+    _resident_kv = None
     _target_metadata_glue = False
     _metadata_prep_fork: Optional[tuple] = None
     _metadata_prep_fork_resolved = False
@@ -377,6 +378,14 @@ class DecodeCudaGraphRunner(BaseCudaGraphRunner):
                 model_runner, self.capture_forward_mode, self.captured_req_width
             )
         )
+        self._resident_kv = getattr(
+            getattr(model_runner, "token_to_kv_pool", None), "resident_worker", None
+        )
+        resident = self._resident_kv
+        if resident is not None and resident.placement is not None:
+            if self.attention_graph_variants is not None:
+                raise ValueError("Resident placement requires ordinary full-attention graph variants")
+            self.attention_graph_variants = resident.placement
 
         if (
             self.dllm_attention is not None
@@ -1737,18 +1746,24 @@ class DecodeCudaGraphRunner(BaseCudaGraphRunner):
         attention_variant,
     ) -> None:
         """The attention backend's out-of-graph metadata prep for this replay."""
+        # Each resident/pull decode consumes its per-step *host* plan when
+        # arming/publishing. A glue replay only reinstalls forward_metadata.
+        needs_host_plan = (
+            self._resident_kv is not None and self._resident_kv.arena is not None
+        )
         # Glue-graph fast path: pointer-stable prep (static buffers + pool
         # tensors only) is captured per key; guards keep every python-visible
         # branch inside the backends constant for that key.
         glue_route = (
             self._metadata_glue is not None
+            and not needs_host_plan
             and not self._metadata_glue.disabled
             and raw_bs == bs
             and not self.enable_two_batch_overlap
             and not self.enable_pdmux
             and self.model_runner.lora_manager is None
         )
-        if early_staged:
+        if early_staged and not needs_host_plan:
             # The side stream already replayed the glue graph for this step's inputs.
             self._metadata_glue.reinstall(glue_key)
         elif (
@@ -2008,6 +2023,9 @@ class DecodeCudaGraphRunner(BaseCudaGraphRunner):
             if shared_read_ends is SharedReadEnds.PRE_REPLAY:
                 self._publish_read_done(in_graph=False)
 
+            resident = self._resident_kv
+            if resident is not None and resident.arena is not None:
+                resident.arm_replay(self._replay_graph_key.attention_variant)
             output = self.backend.replay(self._replay_graph_key, forward_batch)
 
             if shared_read_ends is SharedReadEnds.IN_REPLAY:

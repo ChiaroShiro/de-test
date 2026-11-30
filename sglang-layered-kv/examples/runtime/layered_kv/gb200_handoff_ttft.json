@@ -1,0 +1,1343 @@
+{
+  "model": "Qwen/Qwen3-4B BF16",
+  "topology": "4 x GB200; 2 prefill + 2 decode; TP1, PP1 per replica",
+  "chunk_tokens": 8192,
+  "prefill_graph_max_tokens": 8192,
+  "context_length": 9216,
+  "output_tokens": 32,
+  "seed": 123,
+  "greedy": true,
+  "ignore_eos": true,
+  "prime_pd_rank_pairs": true,
+  "warmup_output": 256,
+  "fresh_prompts_after_flush": true,
+  "modes": {
+    "stock_fi_p1": {
+      "source_server_log": "fair-stock-wide-server.log",
+      "source_server_sha256": "9a5a145aaa6da4d5fb0229384ffd355f2adfee46c4191e707e3d481492d0653f",
+      "arguments": {
+        "prefill": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--cuda-graph-max-bs-prefill": "8192",
+          "--page-size": "1",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "nixl"
+        },
+        "decode": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--page-size": "1",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "nixl"
+        }
+      },
+      "cases": [
+        {
+          "input": 128,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 69.91534229988854,
+            "p50_ms": 70.2776056714356,
+            "p90_ms": 72.9568365495652
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.1241571096483096,
+            "p50_ms": 1.1156670929443453,
+            "p90_ms": 1.185703076302044
+          },
+          "wave_mean_ttft_ms": [
+            71.3114351965487,
+            72.47310597449541,
+            65.13412110507488,
+            73.44056712463498,
+            67.88904825225472,
+            69.24377614632249
+          ],
+          "individual_ttft_ms": [
+            71.3114351965487,
+            72.47310597449541,
+            65.13412110507488,
+            73.44056712463498,
+            67.88904825225472,
+            69.24377614632249
+          ],
+          "wave_output_tokens_per_s": [
+            300.19406233115865,
+            298.7229398664665,
+            309.20160121754367,
+            303.79141529673393,
+            312.2459341130435,
+            308.22406849386596
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f21889776898552fbd5414936adc52e5a6ef94594e0deb6ec0d0f60ba97d0866",
+            "2abc652aca23e1cae0deb25b70138b4c33521c6ea60eb68d3faeb9d6acef4860",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "fair-stock-wide-p128",
+          "source_sha256": "c250d476e5e1a3ef8880bc3f49d3d611a2ccaebd0c6315e814ea47da7bd840aa",
+          "raw_sha256": "8247114c4272c9428573b790f3398805461d2d1ea05e95122dedd30c66498951"
+        },
+        {
+          "input": 128,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 76.29522025429954,
+            "p50_ms": 76.20392576791346,
+            "p90_ms": 77.75165676139295
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.352734379320135,
+            "p50_ms": 1.3333395153524412,
+            "p90_ms": 1.4677876606583595
+          },
+          "wave_mean_ttft_ms": [
+            76.10742968972772,
+            77.38907705061138,
+            75.38915402255952
+          ],
+          "individual_ttft_ms": [
+            76.57594420015812,
+            76.04429265484214,
+            75.86365286260843,
+            75.9458290413022,
+            76.36355888098478,
+            77.71713519468904,
+            77.72049494087696,
+            77.75511918589473,
+            71.76772598177195,
+            75.69293212145567,
+            78.62414792180061,
+            75.47181006520987
+          ],
+          "wave_output_tokens_per_s": [
+            1047.7059385376133,
+            1049.5034716291352,
+            1033.720362959252
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f21889776898552fbd5414936adc52e5a6ef94594e0deb6ec0d0f60ba97d0866",
+            "2abc652aca23e1cae0deb25b70138b4c33521c6ea60eb68d3faeb9d6acef4860",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b",
+            "ec6c95b6155e3f8e28852940fb8d8b54443a3a5c4c20010ecef2d229d1c60c3c",
+            "245c0466cc54c2ac41eb52312c1be5e89efaee56652fffc19ac7a5488aa87d42",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "6d831dad8d8f4cd8756856e6617d9a3547923e9962a7daac27ffcd756fd87369",
+            "f93d4bf22ea4273013765663b0ce24c217e7c4e19c6014ce0a965c95396f68c4",
+            "3d17f9ba0a1f6883f13eefd622ceb0f2a299f548634f926a25e38e3786dae8dc"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "fair-stock-wide-p128",
+          "source_sha256": "c250d476e5e1a3ef8880bc3f49d3d611a2ccaebd0c6315e814ea47da7bd840aa",
+          "raw_sha256": "fac0a625b587c7717360b46ed01e4837809fa33f5839e27e89d7ad99e00c0fc3"
+        },
+        {
+          "input": 8192,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 128.52956059699258,
+            "p50_ms": 128.5232885275036,
+            "p90_ms": 130.33963437192142
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.321804657157871,
+            "p50_ms": 1.3073847869471196,
+            "p90_ms": 1.384364839102472
+          },
+          "wave_mean_ttft_ms": [
+            128.44695197418332,
+            130.4620667360723,
+            130.21720200777054,
+            126.22322794049978,
+            127.22828984260559,
+            128.5996250808239
+          ],
+          "individual_ttft_ms": [
+            128.44695197418332,
+            130.4620667360723,
+            130.21720200777054,
+            126.22322794049978,
+            127.22828984260559,
+            128.5996250808239
+          ],
+          "wave_output_tokens_per_s": [
+            186.27469391767644,
+            188.35706901089094,
+            188.38062974364138,
+            189.53719608501763,
+            189.85159033467698,
+            189.98573090686716
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "fair-stock-wide-p8192",
+          "source_sha256": "61598cb51486bc5d810a6c69adcc0220d972a6ee8dd8be8f7a07f4b3dbd37bca",
+          "raw_sha256": "cd3249af03ef9ec3ed3c4aa9f176b08cc9a117abd74bd4a9eb4a55cb37d16ef8"
+        },
+        {
+          "input": 8192,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 172.9791802354157,
+            "p50_ms": 168.11256390064955,
+            "p90_ms": 198.91353510320187
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.3642688194209691,
+            "p50_ms": 1.3137135970135851,
+            "p90_ms": 1.669340855592201
+          },
+          "wave_mean_ttft_ms": [
+            174.9262334778905,
+            173.57901053037494,
+            170.43229669798166
+          ],
+          "individual_ttft_ms": [
+            150.66557098180056,
+            152.6383818127215,
+            200.4303908906877,
+            195.97059022635221,
+            149.69436591491103,
+            150.58317128568888,
+            199.24052897840738,
+            194.79797594249249,
+            149.93161521852016,
+            153.64245185628533,
+            182.58267594501376,
+            195.57244377210736
+          ],
+          "wave_output_tokens_per_s": [
+            513.0960579824016,
+            517.1417044737701,
+            521.3725241214822
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb",
+            "74fef6d3a2a1c5ae4b0e978160a0f1378276424affcaa99129e9b80c2d389efe",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "ea3174a07f2d0efaca3fe65d05052982d43c4708c9587c1f62e035dabb2e66be",
+            "a3ef80acea7adbcd1093ab0db5708e195f0f51a64d5561cccfdd3d8340d8c3c4",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "fair-stock-wide-p8192",
+          "source_sha256": "61598cb51486bc5d810a6c69adcc0220d972a6ee8dd8be8f7a07f4b3dbd37bca",
+          "raw_sha256": "d7e6de864bd9cc4615962f75b21686819544f02a25a865d51514109531b46323"
+        }
+      ]
+    },
+    "stock_trt_p16": {
+      "source_server_log": "stock-p16-trtllm_mha/server.log",
+      "source_server_sha256": "e078175a670f310591eb2ebcbc57a7a68ce91aedebeabae32fd1e2917563dbaf",
+      "arguments": {
+        "prefill": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--cuda-graph-max-bs-prefill": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "nixl"
+        },
+        "decode": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--prefill-attention-backend": "flashinfer",
+          "--decode-attention-backend": "trtllm_mha",
+          "--disaggregation-transfer-backend": "nixl"
+        }
+      },
+      "cases": [
+        {
+          "input": 128,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 69.80581302195787,
+            "p50_ms": 69.77075687609613,
+            "p90_ms": 73.15285643562675
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 0.9137114524961479,
+            "p50_ms": 0.8914167917664013,
+            "p90_ms": 0.9878653387028364
+          },
+          "wave_mean_ttft_ms": [
+            73.81402794271708,
+            72.49168492853642,
+            65.07154554128647,
+            67.91610596701503,
+            70.45951299369335,
+            69.0820007584989
+          ],
+          "individual_ttft_ms": [
+            73.81402794271708,
+            72.49168492853642,
+            65.07154554128647,
+            67.91610596701503,
+            70.45951299369335,
+            69.0820007584989
+          ],
+          "wave_output_tokens_per_s": [
+            316.5686684591076,
+            322.5019959937551,
+            329.8040356687892,
+            329.05381070581467,
+            329.180325627351,
+            329.3603005299511
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f2db7ee14f92f8228fce10feef52ae3c6febb94e4b4487258af13844bb924421",
+            "d56be0193229d705f4ec2b60f46daae594e674f767ef4b9aa9054eaec8c0d7ff",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "stock-p16-trtllm_mha/ttft-p128",
+          "source_sha256": "cd5db04fa8cead7cf87ca124d1b43cea8cdb63541bc47ba79858ddc929ec38ad",
+          "raw_sha256": "090f42de6516d0f48c205c1553ee7f345004bc227e501e062b15eb36b820d1c1"
+        },
+        {
+          "input": 128,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 70.84741916817923,
+            "p50_ms": 71.98334555141628,
+            "p90_ms": 76.4662126544863
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.347221320204597,
+            "p50_ms": 1.3985144379999368,
+            "p90_ms": 1.4826009305374277
+          },
+          "wave_mean_ttft_ms": [
+            72.13481061626226,
+            69.14548121858388,
+            71.26196566969156
+          ],
+          "individual_ttft_ms": [
+            63.050542026758194,
+            78.80301726981997,
+            70.0787752866745,
+            76.60690788179636,
+            59.22258412465453,
+            73.39264964684844,
+            70.91628294438124,
+            73.05040815845132,
+            69.20267408713698,
+            67.108070012182,
+            75.19995560869575,
+            73.53716297075152
+          ],
+          "wave_output_tokens_per_s": [
+            1037.5808192605457,
+            1103.1144436736158,
+            1106.4183603023923
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f2db7ee14f92f8228fce10feef52ae3c6febb94e4b4487258af13844bb924421",
+            "d56be0193229d705f4ec2b60f46daae594e674f767ef4b9aa9054eaec8c0d7ff",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b",
+            "ec6c95b6155e3f8e28852940fb8d8b54443a3a5c4c20010ecef2d229d1c60c3c",
+            "245c0466cc54c2ac41eb52312c1be5e89efaee56652fffc19ac7a5488aa87d42",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "6d831dad8d8f4cd8756856e6617d9a3547923e9962a7daac27ffcd756fd87369",
+            "f93d4bf22ea4273013765663b0ce24c217e7c4e19c6014ce0a965c95396f68c4",
+            "3d17f9ba0a1f6883f13eefd622ceb0f2a299f548634f926a25e38e3786dae8dc"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "stock-p16-trtllm_mha/ttft-p128",
+          "source_sha256": "cd5db04fa8cead7cf87ca124d1b43cea8cdb63541bc47ba79858ddc929ec38ad",
+          "raw_sha256": "5053fe9d7df5bcae941c744c10c73b871b15a4bd95af85b343d861268d1c444d"
+        },
+        {
+          "input": 8192,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 125.56747517858942,
+            "p50_ms": 125.50386390648782,
+            "p90_ms": 126.26044475473464
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.1848643377062773,
+            "p50_ms": 1.1648671446187842,
+            "p90_ms": 1.250352034525525
+          },
+          "wave_mean_ttft_ms": [
+            125.06878981366754,
+            125.480183865875,
+            124.80744393542409,
+            125.52754394710064,
+            126.46300625056028,
+            126.05788325890899
+          ],
+          "individual_ttft_ms": [
+            125.06878981366754,
+            125.480183865875,
+            124.80744393542409,
+            125.52754394710064,
+            126.46300625056028,
+            126.05788325890899
+          ],
+          "wave_output_tokens_per_s": [
+            193.31770201902916,
+            196.73237444217094,
+            198.42883056571085,
+            198.71703561894077,
+            197.1818983951759,
+            198.44257470701507
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "d58a04d843761b1ecf7a39817235bc61d042c6381a3796e4750863ddce59484d",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "stock-p16-trtllm_mha/ttft-p8192",
+          "source_sha256": "052534e2932c575463a6627b418e98198224bc809acd914ff41dfeaf2d801c48",
+          "raw_sha256": "a10fd0300d9dfa64366f1df58669c84467fa4426094e02af62254ca27c27c8ef"
+        },
+        {
+          "input": 8192,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 174.75900065619498,
+            "p50_ms": 157.78880356810987,
+            "p90_ms": 203.48884495906532
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.0073927634205389,
+            "p50_ms": 1.2125825178959677,
+            "p90_ms": 1.4114871185513274
+          },
+          "wave_mean_ttft_ms": [
+            168.77893137279898,
+            177.43402952328324,
+            178.06404107250273
+          ],
+          "individual_ttft_ms": [
+            156.35431511327624,
+            159.2232920229435,
+            155.8452881872654,
+            203.69283016771078,
+            150.7980590686202,
+            156.11376892775297,
+            197.61541904881597,
+            205.20887104794383,
+            156.04141727089882,
+            153.3893379382789,
+            201.65297808125615,
+            201.17243099957705
+          ],
+          "wave_output_tokens_per_s": [
+            526.3868456610813,
+            523.6947450545387,
+            530.8334108111787
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "38bf29a66b09ce94296c610a6e46756b0303dc90de79fb0f975ddaf8123b1a88",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb",
+            "74fef6d3a2a1c5ae4b0e978160a0f1378276424affcaa99129e9b80c2d389efe",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "ea3174a07f2d0efaca3fe65d05052982d43c4708c9587c1f62e035dabb2e66be",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "stock-p16-trtllm_mha/ttft-p8192",
+          "source_sha256": "052534e2932c575463a6627b418e98198224bc809acd914ff41dfeaf2d801c48",
+          "raw_sha256": "fd7fb2027e8e4151b562b855f3d4425bac64399dba62d69a40537094b36de2e0"
+        }
+      ]
+    },
+    "resident_p16": {
+      "source_server_log": "resident-p16/server.log",
+      "source_server_sha256": "c0bbed67fb42d1af01eb7d9d981b08b02735714d1afe4e8ba638c492806a96c6",
+      "arguments": {
+        "prefill": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--cuda-graph-max-bs-prefill": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "layered"
+        },
+        "decode": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "layered"
+        }
+      },
+      "cases": [
+        {
+          "input": 128,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 67.5644443059961,
+            "p50_ms": 67.31394701637328,
+            "p90_ms": 71.89098093658686
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.350082089042952,
+            "p50_ms": 1.3570961422256884,
+            "p90_ms": 1.4438553593091425
+          },
+          "wave_mean_ttft_ms": [
+            71.43349014222622,
+            72.3484717309475,
+            61.43935304135084,
+            68.797891959548,
+            65.83000207319856,
+            65.53745688870549
+          ],
+          "individual_ttft_ms": [
+            71.43349014222622,
+            72.3484717309475,
+            61.43935304135084,
+            68.797891959548,
+            65.83000207319856,
+            65.53745688870549
+          ],
+          "wave_output_tokens_per_s": [
+            289.18103092147686,
+            289.0201410635953,
+            295.4089278700005,
+            288.9912428005749,
+            296.0012576186445,
+            295.66991060017443
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "8df5e5d7380a486586d534728e4d42a4ec6d996b5c87d0464018174cf371335e",
+            "f21889776898552fbd5414936adc52e5a6ef94594e0deb6ec0d0f60ba97d0866",
+            "aff9ec7c061c02944246f19581519d8f736c82c28cecbe812400065cfcf6d673",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "resident-p16/ttft-p128",
+          "source_sha256": "90d056e7f1639e245b817391958642980ed73cfae9d6121acf269a8e8ecf0835",
+          "raw_sha256": "cd87d5589ae291932cf1eb9aa256ccc36e475afe63f077a7d4f6b54d3e193870"
+        },
+        {
+          "input": 128,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 70.58000797405839,
+            "p50_ms": 71.16846507415175,
+            "p90_ms": 79.59051132202148
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.5882655392370877,
+            "p50_ms": 1.5832651631846542,
+            "p90_ms": 1.6611000207523186
+          },
+          "wave_mean_ttft_ms": [
+            72.05073349177837,
+            68.60775430686772,
+            71.08153612352908
+          ],
+          "individual_ttft_ms": [
+            64.48500324040651,
+            64.13677707314491,
+            79.8811218701303,
+            79.70003178343177,
+            58.9714040979743,
+            78.60482716932893,
+            78.36831314489245,
+            58.48647281527519,
+            65.51000103354454,
+            76.91809674724936,
+            65.07111759856343,
+            76.82692911475897
+          ],
+          "wave_output_tokens_per_s": [
+            989.0534678827142,
+            990.7185206326163,
+            1000.6467957551633
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "8df5e5d7380a486586d534728e4d42a4ec6d996b5c87d0464018174cf371335e",
+            "1b29c0c8d8c0654eb0bca83513b2a707ac435af879be309c253410ab6e430309",
+            "2abc652aca23e1cae0deb25b70138b4c33521c6ea60eb68d3faeb9d6acef4860",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b",
+            "ec6c95b6155e3f8e28852940fb8d8b54443a3a5c4c20010ecef2d229d1c60c3c",
+            "245c0466cc54c2ac41eb52312c1be5e89efaee56652fffc19ac7a5488aa87d42",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "6d831dad8d8f4cd8756856e6617d9a3547923e9962a7daac27ffcd756fd87369",
+            "f93d4bf22ea4273013765663b0ce24c217e7c4e19c6014ce0a965c95396f68c4",
+            "3d17f9ba0a1f6883f13eefd622ceb0f2a299f548634f926a25e38e3786dae8dc"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "resident-p16/ttft-p128",
+          "source_sha256": "90d056e7f1639e245b817391958642980ed73cfae9d6121acf269a8e8ecf0835",
+          "raw_sha256": "a2e1c3ccfcfafe40017b177f0c65ab630c3643c95eb813eb61ad1266ea3d54e9"
+        },
+        {
+          "input": 8192,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 124.31313190609217,
+            "p50_ms": 124.47750102728605,
+            "p90_ms": 125.32992148771882
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.6538109455097427,
+            "p50_ms": 1.5385438943462026,
+            "p90_ms": 1.937843678939727
+          },
+          "wave_mean_ttft_ms": [
+            125.6001628935337,
+            125.05968008190393,
+            123.51455120369792,
+            124.08748269081116,
+            122.74939520284534,
+            124.86751936376095
+          ],
+          "individual_ttft_ms": [
+            125.6001628935337,
+            125.05968008190393,
+            123.51455120369792,
+            124.08748269081116,
+            122.74939520284534,
+            124.86751936376095
+          ],
+          "wave_output_tokens_per_s": [
+            183.34283787494235,
+            186.49548180452828,
+            188.7730332042674,
+            167.40624982764723,
+            181.9142680182008,
+            187.1399281659332
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "resident-p16/ttft-p8192",
+          "source_sha256": "3981cb69fd501050ec61aad6a8de2a6448832cd8e82ac02ad95e89713c165a2a",
+          "raw_sha256": "2b08f9ea8a686ecdd16808a5d038625ba9838b5ca3b842ca5e15ab74b6ac8b20"
+        },
+        {
+          "input": 8192,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 142.49061001464725,
+            "p50_ms": 143.3421024121344,
+            "p90_ms": 203.16165881231427
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 3.350382818469918,
+            "p50_ms": 3.3545695966289886,
+            "p90_ms": 4.657715081327384
+          },
+          "wave_mean_ttft_ms": [
+            144.36114043928683,
+            141.13310643006116,
+            141.97758317459375
+          ],
+          "individual_ttft_ms": [
+            83.76523992046714,
+            161.63370897993445,
+            126.24400714412332,
+            205.8016057126224,
+            78.12994392588735,
+            159.40988902002573,
+            199.71827697008848,
+            127.27431580424309,
+            79.27903812378645,
+            82.71499397233129,
+            203.21253594011068,
+            202.70376466214657
+          ],
+          "wave_output_tokens_per_s": [
+            474.1343976922064,
+            475.766231901211,
+            475.1340721591893
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb",
+            "74fef6d3a2a1c5ae4b0e978160a0f1378276424affcaa99129e9b80c2d389efe",
+            "43eb9d7bc15867b535f18d45ecd7f78639c550108654adafbd4f6fd95acf244b",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "ea3174a07f2d0efaca3fe65d05052982d43c4708c9587c1f62e035dabb2e66be",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "resident-p16/ttft-p8192",
+          "source_sha256": "3981cb69fd501050ec61aad6a8de2a6448832cd8e82ac02ad95e89713c165a2a",
+          "raw_sha256": "5759b0257de32a2174b5f50924ff44e79ee3b83192397a62a5aca00bf0735b63"
+        }
+      ]
+    },
+    "resident_all_trt": {
+      "source_server_log": "resident-all-trt-r1/server.log",
+      "source_server_sha256": "a5398e60d159db4caba31c551324183548589bd3828bffc369d483ae3a9b5580",
+      "arguments": {
+        "prefill": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--cuda-graph-max-bs-prefill": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "layered"
+        },
+        "decode": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "layered"
+        }
+      },
+      "cases": [
+        {
+          "input": 128,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 69.74829461735983,
+            "p50_ms": 71.28977566026151,
+            "p90_ms": 72.49802257865667
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.2669869928911168,
+            "p50_ms": 1.2464949996360848,
+            "p90_ms": 1.3793262412711498
+          },
+          "wave_mean_ttft_ms": [
+            71.71401800587773,
+            71.5841930359602,
+            62.24951520562172,
+            68.66465602070093,
+            73.28202715143561,
+            70.99535828456283
+          ],
+          "individual_ttft_ms": [
+            71.71401800587773,
+            71.5841930359602,
+            62.24951520562172,
+            68.66465602070093,
+            73.28202715143561,
+            70.99535828456283
+          ],
+          "wave_output_tokens_per_s": [
+            296.43185100635066,
+            293.5423173028064,
+            303.65277376747395,
+            288.007795246826,
+            290.86804619393916,
+            288.55447127942614
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f2db7ee14f92f8228fce10feef52ae3c6febb94e4b4487258af13844bb924421",
+            "d56be0193229d705f4ec2b60f46daae594e674f767ef4b9aa9054eaec8c0d7ff",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "resident-all-trt-r1/ttft-p128",
+          "source_sha256": "49ad73322f612c970b41230346eb02af84f7f44761ca5b7226f13040fc125be3",
+          "raw_sha256": "71ee5c2e7a7025096b7ee6d38f7a025c989666df69446fb89dbfa3862e0d1c8b"
+        },
+        {
+          "input": 128,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 70.52774673017363,
+            "p50_ms": 71.7661939561367,
+            "p90_ms": 79.38566925004125
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.5047396050005029,
+            "p50_ms": 1.506028388957343,
+            "p90_ms": 1.57640413230946
+          },
+          "wave_mean_ttft_ms": [
+            72.43433420080692,
+            70.13862440362573,
+            69.01028158608824
+          ],
+          "individual_ttft_ms": [
+            67.7487151697278,
+            79.39691096544266,
+            63.307216856628656,
+            79.28449381142855,
+            64.49083890765905,
+            64.12098184227943,
+            76.0439308360219,
+            75.89874602854252,
+            60.2726386860013,
+            79.94232093915343,
+            60.04249397665262,
+            75.7836727425456
+          ],
+          "wave_output_tokens_per_s": [
+            1006.4406760197211,
+            1001.6398659666804,
+            1016.9456441484979
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f2db7ee14f92f8228fce10feef52ae3c6febb94e4b4487258af13844bb924421",
+            "d56be0193229d705f4ec2b60f46daae594e674f767ef4b9aa9054eaec8c0d7ff",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b",
+            "ec6c95b6155e3f8e28852940fb8d8b54443a3a5c4c20010ecef2d229d1c60c3c",
+            "245c0466cc54c2ac41eb52312c1be5e89efaee56652fffc19ac7a5488aa87d42",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "6d831dad8d8f4cd8756856e6617d9a3547923e9962a7daac27ffcd756fd87369",
+            "f93d4bf22ea4273013765663b0ce24c217e7c4e19c6014ce0a965c95396f68c4",
+            "3d17f9ba0a1f6883f13eefd622ceb0f2a299f548634f926a25e38e3786dae8dc"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "resident-all-trt-r1/ttft-p128",
+          "source_sha256": "49ad73322f612c970b41230346eb02af84f7f44761ca5b7226f13040fc125be3",
+          "raw_sha256": "cba933a0fc1c919fcd028ab5a09850df01ebd5b750bd335d9e12065c08fc16b3"
+        },
+        {
+          "input": 8192,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 123.27337800525129,
+            "p50_ms": 122.89186636917293,
+            "p90_ms": 125.96631655469537
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.5190046115387832,
+            "p50_ms": 1.4981594267151048,
+            "p90_ms": 1.6212259314113087
+          },
+          "wave_mean_ttft_ms": [
+            126.92956998944283,
+            119.69253607094288,
+            122.23136611282825,
+            123.27562877908349,
+            125.00306311994791,
+            122.50810395926237
+          ],
+          "individual_ttft_ms": [
+            126.92956998944283,
+            119.69253607094288,
+            122.23136611282825,
+            123.27562877908349,
+            125.00306311994791,
+            122.50810395926237
+          ],
+          "wave_output_tokens_per_s": [
+            184.77080373429908,
+            186.73731373470085,
+            189.37160510439728,
+            185.85024431352744,
+            189.8982983960452,
+            190.26093992676604
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "d58a04d843761b1ecf7a39817235bc61d042c6381a3796e4750863ddce59484d",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "resident-all-trt-r1/ttft-p8192",
+          "source_sha256": "453b4049d107c6735658a62c5fc12e41acbf0d2a3cabecfb4f61dda97bb4955e",
+          "raw_sha256": "eb59b818b9e54404ea168c95a9b607321a26d530531745b32f589aa719d1222b"
+        },
+        {
+          "input": 8192,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 143.1677044602111,
+            "p50_ms": 144.25575034692883,
+            "p90_ms": 202.4052576161921
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 3.146262854457863,
+            "p50_ms": 3.2384771583301406,
+            "p90_ms": 4.391235356489497
+          },
+          "wave_mean_ttft_ms": [
+            143.98461300879717,
+            143.97146133705974,
+            141.5470390347764
+          ],
+          "individual_ttft_ms": [
+            82.74604892358184,
+            164.32313108816743,
+            128.65754775702953,
+            200.21172426640987,
+            81.92607713863254,
+            159.85395293682814,
+            127.37082131206989,
+            206.73499396070838,
+            79.7143829986453,
+            82.0358688943088,
+            202.4518339894712,
+            201.98607025668025
+          ],
+          "wave_output_tokens_per_s": [
+            481.4100316890987,
+            482.85880429495285,
+            492.11882290146303
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb",
+            "74fef6d3a2a1c5ae4b0e978160a0f1378276424affcaa99129e9b80c2d389efe",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "ea3174a07f2d0efaca3fe65d05052982d43c4708c9587c1f62e035dabb2e66be",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "resident-all-trt-r1/ttft-p8192",
+          "source_sha256": "453b4049d107c6735658a62c5fc12e41acbf0d2a3cabecfb4f61dda97bb4955e",
+          "raw_sha256": "3c1b670ff083d4d7db946348b84be21de2716c2545b9e8a3fd7c709b4bd3852d"
+        }
+      ]
+    },
+    "qwen_resident_all_trt": {
+      "source_server_log": "resident-qwen-qkv-r1/server.log",
+      "source_server_sha256": "91547e15f0772af2667eae6213a9a72c44c55dbe2531283c08d4da2f46970825",
+      "arguments": {
+        "prefill": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--cuda-graph-max-bs-prefill": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "layered"
+        },
+        "decode": {
+          "--tp-size": "1",
+          "--dp-size": "2",
+          "--max-total-tokens": "65536",
+          "--context-length": "9216",
+          "--chunked-prefill-size": "8192",
+          "--page-size": "16",
+          "--attention-backend": "flashinfer",
+          "--disaggregation-transfer-backend": "layered"
+        }
+      },
+      "cases": [
+        {
+          "input": 128,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 66.11685749764244,
+            "p50_ms": 66.00663322024047,
+            "p90_ms": 68.31062980927527
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.2457615931227963,
+            "p50_ms": 1.2240585901083485,
+            "p90_ms": 1.3319415325719501
+          },
+          "wave_mean_ttft_ms": [
+            69.1697713918984,
+            65.3206929564476,
+            67.45148822665215,
+            66.38085935264826,
+            62.74592597037554,
+            65.63240708783269
+          ],
+          "individual_ttft_ms": [
+            69.1697713918984,
+            65.3206929564476,
+            67.45148822665215,
+            66.38085935264826,
+            62.74592597037554,
+            65.63240708783269
+          ],
+          "wave_output_tokens_per_s": [
+            297.199236282103,
+            302.6835152082953,
+            305.0381298612604,
+            309.1836718913571,
+            304.8562323349396,
+            314.37375146934363
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f2db7ee14f92f8228fce10feef52ae3c6febb94e4b4487258af13844bb924421",
+            "d56be0193229d705f4ec2b60f46daae594e674f767ef4b9aa9054eaec8c0d7ff",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "resident-qwen-qkv-r1/ttft-p128",
+          "source_sha256": "03f65bafe4a9ad8ca4205d54818c11253f19daca507c7177bb7e1011b20131d1",
+          "raw_sha256": "08e22f2eeeef4fd4c8c6bf895da2994c3bbaa0f922a65306eb9f4266165554d5"
+        },
+        {
+          "input": 128,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 70.10778633411974,
+            "p50_ms": 69.79788560420275,
+            "p90_ms": 79.1969034820795
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 1.3954167351907778,
+            "p50_ms": 1.3965142800682977,
+            "p90_ms": 1.4621055820175717
+          },
+          "wave_mean_ttft_ms": [
+            70.44850569218397,
+            69.7653335519135,
+            70.10951975826174
+          ],
+          "individual_ttft_ms": [
+            59.67890005558729,
+            79.42176470533013,
+            63.36196092888713,
+            79.33139707893133,
+            64.02948498725891,
+            75.79531194642186,
+            63.67025105282664,
+            75.56628622114658,
+            62.38560425117612,
+            62.08873772993684,
+            77.97727594152093,
+            77.98646111041307
+          ],
+          "wave_output_tokens_per_s": [
+            1036.3000365097978,
+            1054.4592206791156,
+            1040.36189784968
+          ],
+          "output_id_sha256": [
+            "89f4db62773419d7287f15becf0a10c383c7285011fd8bedd278aa31c69217ee",
+            "44ec6cf90dd47185dfc8c5b24b0d6cd2e57b4bc70884ea645cb15a2583a2447d",
+            "f2db7ee14f92f8228fce10feef52ae3c6febb94e4b4487258af13844bb924421",
+            "d56be0193229d705f4ec2b60f46daae594e674f767ef4b9aa9054eaec8c0d7ff",
+            "ec22fb89d224229f84e427603e3f1771406fa5032856de249262ea6ce31bcf69",
+            "70b00e0db8a238a73863214898323e4fe1f0e3fa459daccdb7a486938197121b",
+            "ec6c95b6155e3f8e28852940fb8d8b54443a3a5c4c20010ecef2d229d1c60c3c",
+            "245c0466cc54c2ac41eb52312c1be5e89efaee56652fffc19ac7a5488aa87d42",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "6d831dad8d8f4cd8756856e6617d9a3547923e9962a7daac27ffcd756fd87369",
+            "f93d4bf22ea4273013765663b0ce24c217e7c4e19c6014ce0a965c95396f68c4",
+            "3d17f9ba0a1f6883f13eefd622ceb0f2a299f548634f926a25e38e3786dae8dc"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "resident-qwen-qkv-r1/ttft-p128",
+          "source_sha256": "03f65bafe4a9ad8ca4205d54818c11253f19daca507c7177bb7e1011b20131d1",
+          "raw_sha256": "a39b9d2d816acf987df815f4b31d0af33803f5ea4d57fb63740b7141fe56973f"
+        },
+        {
+          "input": 8192,
+          "concurrency": 1,
+          "waves": 6,
+          "request_count": 6,
+          "ttft": {
+            "count": 6,
+            "mean_ms": 123.73636957878868,
+            "p50_ms": 123.49094403907657,
+            "p90_ms": 125.85859000682831
+          },
+          "tpot": {
+            "count": 6,
+            "mean_ms": 1.462711479454752,
+            "p50_ms": 1.4699340662768772,
+            "p90_ms": 1.5147441111865545
+          },
+          "wave_mean_ttft_ms": [
+            122.69337102770805,
+            123.70438501238823,
+            125.01668091863394,
+            121.02577835321426,
+            123.2775030657649,
+            126.70049909502268
+          ],
+          "individual_ttft_ms": [
+            122.69337102770805,
+            123.70438501238823,
+            125.01668091863394,
+            121.02577835321426,
+            123.2775030657649,
+            126.70049909502268
+          ],
+          "wave_output_tokens_per_s": [
+            189.42141517524672,
+            189.71739235787456,
+            188.33649807748685,
+            190.7892345688349,
+            187.6275971531533,
+            189.48451570903256
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "d58a04d843761b1ecf7a39817235bc61d042c6381a3796e4750863ddce59484d",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb"
+          ],
+          "stream_chunk_counts": {
+            "1": 192
+          },
+          "source": "resident-qwen-qkv-r1/ttft-p8192",
+          "source_sha256": "62d95f066ad6ec4be52ad9061ad22ec81003e75a645e32313ccec0708a73ec89",
+          "raw_sha256": "acde823c30af38b88372e4c03b435392c47f714195f68044c4f222ac61d6915c"
+        },
+        {
+          "input": 8192,
+          "concurrency": 4,
+          "waves": 3,
+          "request_count": 12,
+          "ttft": {
+            "count": 12,
+            "mean_ms": 140.27933590114117,
+            "p50_ms": 138.61855049617589,
+            "p90_ms": 202.24050316028297
+          },
+          "tpot": {
+            "count": 12,
+            "mean_ms": 3.035377822465874,
+            "p50_ms": 3.0567379473077674,
+            "p90_ms": 4.341122746888188
+          },
+          "wave_mean_ttft_ms": [
+            141.475286683999,
+            140.08199074305594,
+            139.28073027636856
+          ],
+          "individual_ttft_ms": [
+            80.84852481260896,
+            156.56118094921112,
+            202.45401794090867,
+            126.03742303326726,
+            79.38781194388866,
+            80.63742006197572,
+            200.31887013465166,
+            199.98386083170772,
+            77.53503508865833,
+            151.1996779590845,
+            204.40430101007223,
+            123.98390704765916
+          ],
+          "wave_output_tokens_per_s": [
+            495.2705972430691,
+            499.761947550486,
+            496.23124939353914
+          ],
+          "output_id_sha256": [
+            "d96f9e206016b0033e17e4c9b6087c982a9e3842b78476f36edbc25db07079ae",
+            "a9492ddc98261ecd0078c155663e82d085305974effcf4f878fc41b857e933cd",
+            "5eebd7f40ef2c9eec0cb178f2fdb3b0702faa52a90eda0673d8afa52fcc04326",
+            "bdd39b7178fbb4a4a4680e71964fdc8134d74ab7f5c4fd1c6bba8eaec0b22316",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4",
+            "fcbdb1b49c69442303e635776920a4a20a5ed05ffdf93afd76d097479f7046eb",
+            "74fef6d3a2a1c5ae4b0e978160a0f1378276424affcaa99129e9b80c2d389efe",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "ea3174a07f2d0efaca3fe65d05052982d43c4708c9587c1f62e035dabb2e66be",
+            "16f349e25869c7f9db6fd78cedbe620fa63bbc6a4c825d6c00bdad24ed17e540",
+            "dfa1328ab5a0894f156043bef1e67e6087d4ac134f75263804b9e7d8194da9a4"
+          ],
+          "stream_chunk_counts": {
+            "1": 384
+          },
+          "source": "resident-qwen-qkv-r1/ttft-p8192",
+          "source_sha256": "62d95f066ad6ec4be52ad9061ad22ec81003e75a645e32313ccec0708a73ec89",
+          "raw_sha256": "6fc1d8c9e2cb7ab7289845f56e67397d6e6b60eefcd4d4baf2fb0c070303933f"
+        }
+      ]
+    }
+  }
+}

@@ -40,6 +40,7 @@ class MemoryService:
         self.ready_clients = set()
         self.stop_requested = threading.Event()
         self.peer_processes = {}
+        self.resident_geometry = {}
 
     def _allocate(self):
         cfg, geom = self.config, self.geometry
@@ -52,6 +53,17 @@ class MemoryService:
         ):
             raise ValueError("KV must use FP16/BF16 with 16-byte-aligned token rows")
         owners = cfg.owners(layers)
+        if cfg.resident and (
+            geom["dtype"] != "torch.bfloat16"
+            or dim != 128
+            or max(owners.count(i) for i in range(4))
+            - min(owners.count(i) for i in range(4))
+            > 1
+            or len(set(owners)) != 4
+        ):
+            raise ValueError(
+                "Resident decode requires BF16/D128 and balanced KV across all four GPUs"
+            )
         if cfg.decode_attention in ("fused", "fused_all") and (
             geom["dtype"] != "torch.bfloat16" or dim != 128
         ):
@@ -59,13 +71,7 @@ class MemoryService:
                 "Fused layered decode requires BF16 KV and head_dim=128. "
                 "Select direct or staged for other supported KV shapes."
             )
-        layer_bytes = (
-            4
-            * (cfg.prefill_tokens + cfg.decode_tokens + 2 * cfg.page_size)
-            * heads
-            * dim
-            * 2
-        )
+        layer_bytes = cfg.layer_bytes(heads, dim)
         for index, device in enumerate(cfg.devices):
             capability = torch.cuda.get_device_capability(device)
             if capability != (10, 0):
@@ -115,10 +121,15 @@ class MemoryService:
                 base64.b64encode(native.export_handle(tensor)).decode("ascii")
             )
             logger.info(
-                "Layer %d -> GPU %d (%d bytes, all four DP replicas)",
+                "Layer %d -> GPU %d (%d bytes, %s)",
                 layer,
                 cfg.devices[owner],
                 layer_bytes,
+                (
+                    "two final decode replica slices shared by prefill"
+                    if cfg.prefill_handoff == "direct"
+                    else "four P/D replica slices"
+                ),
             )
         for device in cfg.devices:
             torch.cuda.synchronize(device)
@@ -128,6 +139,42 @@ class MemoryService:
             "owners": owners,
             "layer_bytes": layer_bytes,
         }
+        if cfg.resident:
+            from .owner_resident import MailboxGeometry
+
+            mailboxes = []
+            for rank in range(2):
+                shape = self.resident_geometry[rank]
+                if (
+                    not isinstance(shape, list)
+                    or len(shape) != 3
+                    or any(type(n) is not int or n < 1 for n in shape)
+                    or shape[2] % heads
+                ):
+                    raise ValueError(
+                        "Invalid resident decode batch/context/GQA geometry"
+                    )
+                geometry = MailboxGeometry(layers, 4, *shape)
+                dev = cfg.devices[rank + 2]
+                with torch.cuda.device(dev):
+                    raw = native.allocate(geometry.nbytes, dev)
+                    self.allocations.append(raw)
+                    raw.zero_()
+                    torch.cuda.current_stream(dev).synchronize()
+                mailboxes.append(
+                    {
+                        "geometry": shape,
+                        "handle": base64.b64encode(native.export_handle(raw)).decode(
+                            "ascii"
+                        ),
+                    }
+                )
+            self.response["resident_arenas"] = mailboxes
+            self.response["resident_pids"] = [
+                self.peer_processes[role, rank][0]
+                for role in ("prefill", "decode")
+                for rank in range(2)
+            ]
 
     def _fail(self, message):
         # Called with condition held. Shutdown, rather than an unsolicited
@@ -157,8 +204,15 @@ class MemoryService:
                 raise ValueError("Expected one prefill/decode worker per DP rank 0/1")
             candidate = (role, rank)
             ordinal = self.config.devices[(0 if role == "prefill" else 2) + rank]
-            if request["config"] != self.config.wire():
-                raise ValueError("Worker/service layered KV configurations differ")
+            configured = self.config.wire()
+            received = request["config"]
+            if received != configured:
+                changed = {
+                    key: (configured.get(key, "<missing>"), received.get(key, "<missing>"))
+                    for key in configured.keys() | received.keys()
+                    if key not in configured or key not in received or configured[key] != received[key]
+                }
+                raise ValueError(f"Layered KV config mismatch (service, worker): {changed}")
             if request["device"] != ordinal or request["uuid"] != str(
                 torch.cuda.get_device_properties(ordinal).uuid
             ):
@@ -184,6 +238,8 @@ class MemoryService:
                 )
                 pidfd = os.pidfd_open(pid) if hasattr(os, "pidfd_open") else None
                 self.peer_processes[key] = (pid, pidfd)
+                if self.config.resident and role == "decode":
+                    self.resident_geometry[rank] = request["resident_geometry"]
                 if self.geometry is None:
                     self.geometry = request["geometry"]
                 if self.geometry != request["geometry"]:

@@ -1792,6 +1792,11 @@ class KVCacheConfigurator:
 
             config = load_config(get_disagg().layered_kv_config)
             role = get_disagg().disaggregation_mode
+            prefill_graph_backend = (
+                Backend.BREAKABLE
+                if role == "prefill" and config.prefill_cuda_graph
+                else Backend.DISABLED
+            )
             decode_graph_backend = (
                 Backend.FULL
                 if role == "decode" and config.decode_cuda_graph
@@ -1800,7 +1805,7 @@ class KVCacheConfigurator:
             if (
                 set(attention_backends()) != {"flashinfer"}
                 or get_exec().graph.cuda_graph_config.prefill.backend
-                != Backend.DISABLED
+                != prefill_graph_backend
                 or get_exec().graph.cuda_graph_config.decode.backend
                 != decode_graph_backend
                 or get_schedule().disable_overlap_schedule
@@ -1847,6 +1852,8 @@ class KVCacheConfigurator:
                 start_layer=self.layer_info.start_layer,
                 end_layer=self.layer_info.end_layer,
                 layered_kv_config=get_disagg().layered_kv_config,
+                q_head_num=self.model_config.get_max_num_attention_heads(),
+                model_context_len=self.model_config.context_len,
                 role=role,
                 replica_rank=get_parallel().dp_rank,
                 req_to_token_pool=req_to_token_pool,

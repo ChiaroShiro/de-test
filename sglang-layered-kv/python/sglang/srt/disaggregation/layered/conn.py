@@ -90,6 +90,8 @@ class LayeredKVManager(CommonKVManager):
         self._transfer_lock = threading.RLock()
         self._decode_destinations = {}
         self._received_aux = set()
+        if self.pool.direct_prefill:
+            self.pool.prefill_leases.on_writes_submitted = self._direct_writes_submitted
         self._stopped = False
         self._thread = threading.Thread(target=self._control_loop, daemon=True)
         self._thread.start()
@@ -198,6 +200,8 @@ class LayeredKVManager(CommonKVManager):
     def _prefill_control(self, msg):
         notification = AbortNotification.from_zmq(msg) if msg[0] == ABORT_TAG else None
         if notification is not None:
+            if self.pool.direct_prefill:
+                self.pool.prefill_leases.cancel(notification.room)
             self.update_status(notification.room, KVPoll.Failed)
             target = notification.deferred_ack_target()
             if target is not None:
@@ -251,6 +255,18 @@ class LayeredKVManager(CommonKVManager):
         }
         self.req_to_decode_prefix_len[room] = int(metadata["prefix"])
         self.update_status(room, KVPoll.WaitingForInput)
+
+    def _maybe_ack_drained_abort(self, room):
+        if self.pool.direct_prefill and self._deferred_ack_targets.get(room):
+            if not self.pool.prefill_leases.drained(room):
+                return
+        super()._maybe_ack_drained_abort(room)
+
+    def _direct_writes_submitted(self, room):
+        # Callback runs after the forward has recorded the owner-write event,
+        # and outside the lease lock. The control thread uses the same lock order.
+        with self._transfer_lock:
+            self._maybe_ack_drained_abort(room)
 
     def _decode_control(self, msg):
         if self.handle_abort_ack_message(msg):
@@ -330,12 +346,19 @@ class LayeredKVManager(CommonKVManager):
                 if len(destinations) != 1:
                     raise ValueError("Layered PD requires exactly one destination")
                 destination = next(iter(destinations.values()))
-                source_pages = self._validate_pages(kv_indices, "prefill")
-                dest_pages = destination.indices[index_slice]
-                self.pool.copy_pages_to_decode(
-                    source_pages, dest_pages, destination.replica_rank, num_kv_tokens
-                )
-                stream.synchronize()
+                if self.pool.direct_prefill:
+                    if is_last_chunk:
+                        self.pool.prefill_leases.complete(bootstrap_room)
+                else:
+                    source_pages = self._validate_pages(kv_indices, "prefill")
+                    dest_pages = destination.indices[index_slice]
+                    self.pool.copy_pages_to_decode(
+                        source_pages,
+                        dest_pages,
+                        destination.replica_rank,
+                        num_kv_tokens,
+                    )
+                    stream.synchronize()
                 if is_last_chunk:
                     self._validate_aux_index(aux_index)
                     address = NetworkAddress(destination.endpoint, destination.dst_port)
@@ -372,6 +395,38 @@ class LayeredKVManager(CommonKVManager):
 
 
 class LayeredKVSender(CommonKVSender):
+    def publish_direct(self):
+        if self.conclude_state not in (KVPoll.Success, KVPoll.Failed):
+            self.kv_mgr.add_transfer_request(
+                self.bootstrap_room, None, None, True, aux_index=self.aux_index
+            )
+
+    def reserve_destination(self, rid, length):
+        mgr = self.kv_mgr
+        with mgr._transfer_lock:
+            # An abort may have won the race after the scheduler polled. In
+            # that case only a padding plan may be used, never these pages.
+            if mgr.request_status.get(self.bootstrap_room) != KVPoll.WaitingForInput:
+                mgr.pool.prefill_leases.register_fake(rid, self.bootstrap_room, length)
+                return
+            (destination,) = mgr.transfer_infos[self.bootstrap_room].values()
+            mgr.pool.prefill_leases.register(
+                rid,
+                self.bootstrap_room,
+                destination.replica_rank,
+                destination.indices,
+                length,
+            )
+
+    def clear(self):
+        mgr = self.kv_mgr
+        if not mgr.pool.direct_prefill:
+            return super().clear()
+        with mgr._transfer_lock:
+            if getattr(self, "direct_prefill_rid", None) is not None:
+                mgr.pool.prefill_leases.release(self.direct_prefill_rid)
+            super().clear()
+
     def __init__(
         self,
         mgr,
@@ -381,6 +436,7 @@ class LayeredKVSender(CommonKVSender):
     ):
         # Common's fallback registration identifies attention-DP ranks. This
         # mode uses two independent system-DP replicas, each with attention TP1.
+        self.uses_final_decode_pages = mgr.pool.direct_prefill
         super().__init__(
             mgr, bootstrap_addr, bootstrap_room, req_has_disagg_prefill_dp_rank=True
         )

@@ -17,6 +17,37 @@ __all__ = []
 
 register_kernel(
     KernelSpec(
+        op="communication.owner_mailbox_qwen_qkv",
+        backend=KernelBackend.JIT,
+        target="sglang.kernels.ops.communication.owner_qwen_qkv:owner_mailbox_qwen_qkv",
+        capabilities=frozenset(
+            {CapabilityRequirement.cuda(min_sm=(10, 0), max_sm=(10, 0))}
+        ),
+    )
+)
+
+for _fn in (
+    "owner_mailbox_submit",
+    "owner_mailbox_submit_kv",
+    "owner_mailbox_publish_pages",
+    "owner_mailbox_observe",
+    "owner_mailbox_wait",
+    "owner_mailbox_reply",
+):
+    register_kernel(
+        KernelSpec(
+            op=f"communication.{_fn}",
+            backend=KernelBackend.JIT,
+            target=f"sglang.kernels.ops.communication.owner_mailbox:{_fn}",
+            capabilities=frozenset(
+                {CapabilityRequirement.cuda(min_sm=(10, 0), max_sm=(10, 0))}
+            ),
+        )
+    )
+del _fn
+
+register_kernel(
+    KernelSpec(
         op="communication.peer_kv_decode",
         backend=KernelBackend.JIT,
         target="sglang.kernels.ops.communication.peer_kv_decode:peer_kv_decode",

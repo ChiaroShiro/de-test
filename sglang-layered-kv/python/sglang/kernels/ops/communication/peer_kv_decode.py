@@ -45,6 +45,7 @@ def peer_kv_decode(
     stages: int = 2,
     heads_per_cta: int | None = None,
     precise: bool = True,
+    out: torch.Tensor | None = None,
 ) -> torch.Tensor:
     """Attend from [B,Hq,128] to indexed [slots,Hkv,128] BF16 NHD storage.
 
@@ -63,7 +64,8 @@ def peer_kv_decode(
     residual of each rounded softmax probability. `gather4_only`, per-row
     `bulk`, and one pipeline stage are transfer/scheduling ablations.
     """
-    out = torch.empty_like(q, memory_format=torch.contiguous_format)
+    if out is None:
+        out = torch.empty_like(q, memory_format=torch.contiguous_format)
     if heads_per_cta is None:
         heads_per_cta = 2 if k_cache.size(1) % 2 == 0 else 1
     with device_guard(q):

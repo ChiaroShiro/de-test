@@ -15,6 +15,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from enum import Enum
 from typing import TYPE_CHECKING, Optional
 
@@ -132,7 +133,9 @@ class RadixAttention(nn.Module):
             if "k_rope" not in kwargs:
                 v = v.view(-1, self.tp_v_head_num, self.v_head_dim)
         pool = get_token_to_kv_pool()
-        if getattr(pool, "layered_kv_enabled", False):
+        if getattr(pool, "layered_kv_enabled", False) and not (
+            pool.prefill_breakable_graph and is_in_prefill_graph_scope()
+        ):
             # Enter before the KV store. Staged layers retire their slot after
             # attention and write-back; direct layers use the owner's mapping.
             # FULL decode graphs capture these GPU operations with stable addresses.
@@ -227,15 +230,23 @@ class RadixAttention(nn.Module):
             with attention_input_scope(
                 forward_batch, output, n, kv_n, kwargs, cache_tokens=cache_n
             ) as kwargs:
-                result = get_attn_backend().forward(
-                    q[:n],
-                    k[:kv_n] if k is not None else None,
-                    v[:kv_n] if v is not None else None,
-                    self,
-                    forward_batch,
-                    save_kv_cache,
-                    **kwargs,
+                backend = get_attn_backend()
+                pool = backend.token_to_kv_pool
+                scope = (
+                    pool.layer_scope(self, forward_batch)
+                    if getattr(pool, "prefill_breakable_graph", False)
+                    else nullcontext()
                 )
+                with scope:
+                    result = backend.forward(
+                        q[:n],
+                        k[:kv_n] if k is not None else None,
+                        v[:kv_n] if v is not None else None,
+                        self,
+                        forward_batch,
+                        save_kv_cache,
+                        **kwargs,
+                    )
             if idx_output is not None:
                 idx_result, result = result
                 if idx_result is not None:

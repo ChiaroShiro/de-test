@@ -481,6 +481,62 @@ class TestReplayAttnMetadataWiring(CustomTestCase):
 
     KEY = (2, "TARGET_VERIFY", "TARGET_VERIFY")
 
+    def test_resident_rebuilds_consumed_plan_for_same_captured_bucket(self):
+        from sglang.srt.layers.attention.flashinfer_backend import FlashInferAttnBackend
+        from sglang.srt.mem_cache.layered_kv.resident_service import ResidentWorker
+
+        worker = ResidentWorker.__new__(ResidentWorker)
+        worker.arena = object()
+        worker.placement = None
+        submitted = []
+        worker.arm = lambda wrapper, size, total, table, requests, lengths, **kw: submitted.append(
+            total
+        )
+        backend = FlashInferAttnBackend.__new__(FlashInferAttnBackend)
+        backend.layered_kv_pool = None
+        backend.resident_local = object()
+        backend.resident_decode = worker
+        backend.decode_needs_flashinfer_plan = False
+        backend.req_to_token_pool = SimpleNamespace(req_to_token=None)
+
+        runner = mod.DecodeCudaGraphRunner.__new__(mod.DecodeCudaGraphRunner)
+        key = (2, "DECODE", "DECODE")
+        runner._metadata_glue = _RecordingGlue(captured_keys=[key])
+        runner._resident_kv = worker
+        runner._skip_glued_replay_view = True
+        runner.enable_two_batch_overlap = runner.enable_pdmux = False
+        runner.model_runner = SimpleNamespace(lora_manager=None)
+        runner.attn_backend = backend
+        runner.buffers = None
+        runner.seq_len_fill_value = 1
+        runner.is_encoder_decoder = False
+        runner.capture_forward_mode = mod.ForwardMode.DECODE
+        runner._global_num_tokens_for_graph = lambda _: None
+        batch = SimpleNamespace(
+            batch_size=2,
+            forward_mode=mod.ForwardMode.DECODE,
+            seq_lens=None,
+            seq_lens_cpu=None,
+            req_pool_indices=None,
+            encoder_lens=None,
+            spec_info=None,
+        )
+        with mock.patch.object(mod, "build_replay_fb_view", return_value=batch):
+            for total in (256, 258):
+                batch.seq_lens_sum = total
+                runner._init_replay_attn_metadata(
+                    batch,
+                    raw_bs=2,
+                    bs=2,
+                    num_tokens=2,
+                    glue_key=key,
+                    early_staged=False,
+                    attention_variant=None,
+                )
+                worker.arm_replay(None)
+                self.assertIsNone(worker.replay_plan)
+        self.assertEqual(submitted, [256, 258])
+
     def _replay(self, glue, *, raw_bs=2, bs=2, skip=True, staged=False):
         runner = mod.DecodeCudaGraphRunner.__new__(mod.DecodeCudaGraphRunner)
         runner._metadata_glue = glue

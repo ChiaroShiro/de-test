@@ -105,6 +105,39 @@ def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
             ]
             if args.mode == "stock-eager":
                 commands[role].append("--disable-decode-cuda-graph")
+        if args.stock_match_layered_schedule:
+            commands[role] += [
+                "--disable-radix-cache",
+                "--disaggregation-decode-retraction-backup",
+                "none",
+                "--cuda-graph-backend-prefill",
+                "breakable" if role == "prefill" else "disabled",
+                "--cuda-graph-backend-decode",
+                "full" if role == "decode" else "disabled",
+            ]
+            if role == "prefill":
+                commands[role].append("--disable-overlap-schedule")
+        if role == "decode" and args.stock_decode_attention_backend:
+            commands[role] += [
+                "--prefill-attention-backend",
+                "flashinfer",
+                "--decode-attention-backend",
+                args.stock_decode_attention_backend,
+            ]
+        if args.diagnostic_otlp_endpoint:
+            commands[role] += [
+                "--enable-metrics",
+                "--enable-request-time-stats-logging",
+                "--enable-trace",
+                "--otlp-traces-endpoint",
+                args.diagnostic_otlp_endpoint,
+                "--otlp-service-name",
+                f"sglang-{role}",
+            ]
+        if role == "prefill" and args.prefill_graph_max_tokens is not None:
+            commands[role].extend(
+                ["--cuda-graph-max-bs-prefill", str(args.prefill_graph_max_tokens)]
+            )
     commands["router"] = [
         python,
         "-m",
@@ -125,6 +158,12 @@ def _commands(args, config_path: Path, config: dict) -> dict[str, list[str]]:
         "--worker-startup-timeout-secs",
         str(math.ceil(args.startup_timeout)),
     ]
+    if args.diagnostic_otlp_endpoint:
+        commands["router"] += [
+            "--enable-trace",
+            "--otlp-traces-endpoint",
+            args.diagnostic_otlp_endpoint,
+        ]
     return commands
 
 
@@ -235,6 +274,16 @@ def main() -> int:
         default="mooncake",
     )
     parser.add_argument(
+        "--stock-decode-attention-backend",
+        choices=("flashinfer", "trtllm_mha"),
+        help="Select the stock decode worker's attention backend; prefill uses FlashInfer",
+    )
+    parser.add_argument(
+        "--stock-match-layered-schedule",
+        action="store_true",
+        help="Use breakable prefill, FULL overlapped decode, and disable prefix reuse in stock",
+    )
+    parser.add_argument(
         "--config", type=Path, default=Path(__file__).with_name("gb200.json")
     )
     parser.add_argument("--dry-run", action="store_true")
@@ -246,9 +295,17 @@ def main() -> int:
     parser.add_argument("--context-length", type=int, default=4096)
     parser.add_argument("--max-running-requests", type=int, default=16)
     parser.add_argument("--chunked-prefill-size", type=int, default=2048)
+    parser.add_argument(
+        "--prefill-graph-max-tokens",
+        type=int,
+        help="Largest token count captured by the prefill server",
+    )
     parser.add_argument("--startup-timeout", type=float, default=1800.0)
     parser.add_argument("--shutdown-grace", type=float, default=30.0)
+    parser.add_argument("--diagnostic-otlp-endpoint", help="Local OTLP gRPC endpoint")
     args = parser.parse_args()
+    if args.prefill_graph_max_tokens is not None and args.prefill_graph_max_tokens <= 0:
+        parser.error("--prefill-graph-max-tokens must be positive")
     config_path = args.config.resolve(strict=True)
     config = json.loads(config_path.read_text(encoding="utf-8"))
     if config.get("devices", [0, 1, 2, 3]) != [0, 1, 2, 3]:
@@ -267,6 +324,10 @@ def main() -> int:
     for name in ("context_length", "max_running_requests", "chunked_prefill_size"):
         if getattr(args, name) <= 0:
             parser.error(f"--{name.replace('_', '-')} must be positive")
+    if args.stock_match_layered_schedule and args.mode != "stock":
+        parser.error("--stock-match-layered-schedule requires --mode stock")
+    if args.stock_decode_attention_backend and args.mode == "layered":
+        parser.error("--stock-decode-attention-backend requires stock mode")
     if args.context_length > min(config["prefill_tokens"], config["decode_tokens"]):
         parser.error("Context length must fit each replica's configured KV capacity")
     repo = Path(__file__).resolve().parents[3]
