@@ -1,0 +1,58 @@
+# 在 GPU 宿主机的 Bash 中整段粘贴。以下命令只读取日志。
+# 请把三个小节的输出贴回来。没有匹配记录时也请保留提示。
+
+# 1. 单独查 Xid、PCIe AER 和复位记录。北京时间 2026-11-30 04:50–05:05。
+printf '\n%s\n' '=== 1. Xid、PCIe 与复位 ==='
+journalctl -k --utc --no-pager -o short-iso-precise \
+  --since '2026-11-29 20:50:00 UTC' \
+  --until '2026-11-29 21:05:00 UTC' |
+  awk '
+    { line = tolower($0) }
+    line ~ /(^|[^[:alnum:]_])(xid|sxid)([^[:alnum:]_]|$)|pcie bus error|aer:|dpc:|fallen off|gsp.*(timeout|error|fail)|gpu.*(resetting|reset (started|completed|failed))|flr|0008:0[01]:00[.]0|c2c.*(error|fail|timeout)/ {
+      if (++matched <= 100) print
+    }
+    END {
+      if (!matched) print "该窗口没有匹配的 Xid、PCIe 或复位日志。"
+      if (matched > 100) printf "共匹配 %d 行，上面显示前 100 行。\n", matched
+    }
+  '
+
+# 2. 查首发时刻的 IOMMU 和固件记录。固件转储只保留 GPU-CONTNMT 的头部。
+printf '\n%s\n' '=== 2. 首发 IOMMU 与固件事件 ==='
+journalctl -k --utc --no-pager -o short-iso-precise \
+  --since '2026-11-29 20:54:00 UTC' \
+  --until '2026-11-29 20:55:10 UTC' |
+  awk '
+    { line = tolower($0) }
+    line ~ /gpu-contnmt/ {
+      print
+      if (getline > 0) print
+      next
+    }
+    line ~ /\[hardware error\]:[[:space:]]+[[:xdigit:]]+:/ { next }
+    line ~ /arm-smmu-v3[.]14/ {
+      if (++smmu <= 10) print
+      next
+    }
+    line ~ /nv_err_reset_required/ {
+      if (++reset_required == 1) print
+      next
+    }
+    line ~ /\[hardware error\]|ghes|cper|nvrm|nvidia|iommu/ &&
+    line !~ /postrxdet|postrxdetect|nvassertfailed|error while retrieving numprobereqs|failed to collect nvlink status/ {
+      if (++matched <= 60) print
+    }
+    END {
+      if (smmu > 10) printf "该窗口内关联 IOMMU 共 %d 行，上面显示前 10 行。\n", smmu
+      if (matched > 60) printf "其他相关日志共 %d 行，上面显示前 60 行。\n", matched
+    }
+  '
+
+# 3. 读取已有 rasdaemon 日志。如果此前没有启用，这一节可能为空。
+printf '\n%s\n' '=== 3. 已有 rasdaemon 记录 ==='
+journalctl -u rasdaemon.service --utc --no-pager -o short-iso-precise \
+  --since '2026-11-29 20:50:00 UTC' \
+  --until '2026-11-29 21:05:00 UTC' |
+  grep -Ei 'GPU-CONTNMT|0008:01:00\.0|Xid|PCIe|AER|CPER|SMMU|error_type' |
+  cut -c1-600 |
+  head -n 30
